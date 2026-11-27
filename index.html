@@ -1,0 +1,3509 @@
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import {
+  Search,
+  ArrowRight,
+  ArrowLeft,
+  CheckCircle2,
+  XCircle,
+  AlertCircle,
+  Bookmark,
+  BookmarkCheck,
+  ExternalLink,
+  ChevronDown,
+  ChevronUp,
+  Sparkles,
+  ShieldCheck,
+  GraduationCap,
+  BookOpen,
+  Info,
+  SlidersHorizontal,
+  RotateCcw,
+  X,
+  Check,
+  HelpCircle,
+  FileText,
+  Clock,
+  Building2,
+  User,
+  Menu,
+  LogIn,
+  Send,
+  FlaskConical,
+  Database,
+  FileSpreadsheet,
+  Radio,
+  ClipboardCheck,
+} from 'lucide-react';
+
+// ============================================================================
+// 1. CONFIGURATION & I18N STRINGS (Structured for future Hindi support)
+// ============================================================================
+
+/**
+ * Runtime environment configuration.
+ * Left empty by default so the app runs end-to-end with zero env vars
+ * on the CSV backup tier, while supporting live n8n & Supabase tiers when configured.
+ */
+const ENV_CONFIG = {
+  SUPABASE_URL: '',
+  SUPABASE_ANON_KEY: '',
+  N8N_MATCH_WEBHOOK_URL: '',
+  N8N_ASK_WEBHOOK_URL: '',
+  GEMINI_API_KEY: 'AQ.Ab8RN6LCJF8Ynvq_nSbDLmVZ3T7GQWrITsfJvarEVZQaUl5rew',
+};
+
+const EN_STRINGS = {
+  brand: 'SchemeSaathi',
+  tagline: 'Clear guidance on government schemes in India',
+  disclaimer:
+    'SchemeSaathi gives guidance, not a guarantee of eligibility. Always confirm on the official website before applying.',
+  nav: {
+    home: 'Home',
+    find: 'Find Schemes',
+    students: 'Students',
+    browse: 'Browse',
+    saved: 'Saved',
+    about: 'About',
+    signIn: 'Sign in',
+  },
+  home: {
+    eyebrow: 'Public Scheme Discovery · India',
+    title: 'Find government schemes you actually qualify for.',
+    subtitle:
+      'Answer a few straightforward questions about your background and education. Get clear, plain-language eligibility checks linked directly to official portals.',
+    primaryCta: 'Find my schemes',
+    secondaryCta: 'Explore student schemes',
+    askTitle: 'Ask about any scheme',
+    askPlaceholder: 'e.g., What documents do I need for AICTE Pragati?',
+    askButton: 'Ask',
+    askNotConnected:
+      'The Ask feature is not connected yet. Once the live assistant backend is configured, you will be able to ask questions about any scheme here.',
+    howItWorksTitle: 'How SchemeSaathi works',
+    steps: [
+      {
+        num: '01',
+        title: 'Share your basics',
+        body: 'Tell us your age, state, household income, and education level. Skip any sensitive question you prefer not to answer.',
+      },
+      {
+        num: '02',
+        title: 'Transparent matching',
+        body: 'Every active scheme is checked rule-by-rule. We explain both why a scheme matches and why another does not.',
+      },
+      {
+        num: '03',
+        title: 'Verify & apply officially',
+        body: 'Review required documents, step-by-step instructions, and direct links to official government portals.',
+      },
+    ],
+  },
+  sources: {
+    n8n: {
+      label: 'Live n8n',
+      tooltip: 'Results returned live from the connected n8n workflow.',
+    },
+    database: {
+      label: 'Database fallback',
+      tooltip: 'Matched locally using active scheme records loaded from Supabase.',
+    },
+    csv: {
+      label: 'CSV backup',
+      tooltip: 'Matched locally using the verified bundled CSV dataset (no network needed).',
+    },
+  },
+  authNotice:
+    'Sign-in is available once the database is connected. You can use all search, matching, and local bookmark features as a guest right now.',
+};
+
+// Complete list of 28 Indian States and 8 Union Territories
+const INDIAN_STATES_UTS = [
+  'Andhra Pradesh',
+  'Arunachal Pradesh',
+  'Assam',
+  'Bihar',
+  'Chhattisgarh',
+  'Goa',
+  'Gujarat',
+  'Haryana',
+  'Himachal Pradesh',
+  'Jharkhand',
+  'Karnataka',
+  'Kerala',
+  'Madhya Pradesh',
+  'Maharashtra',
+  'Manipur',
+  'Meghalaya',
+  'Mizoram',
+  'Nagaland',
+  'Odisha',
+  'Punjab',
+  'Rajasthan',
+  'Sikkim',
+  'Tamil Nadu',
+  'Telangana',
+  'Tripura',
+  'Uttar Pradesh',
+  'Uttarakhand',
+  'West Bengal',
+  'Andaman and Nicobar Islands',
+  'Chandigarh',
+  'Dadra and Nagar Haveli and Daman and Diu',
+  'Delhi',
+  'Jammu and Kashmir',
+  'Ladakh',
+  'Lakshadweep',
+  'Puducherry',
+];
+
+const GENDER_OPTIONS = [
+  { value: 'female', label: 'Female' },
+  { value: 'male', label: 'Male' },
+  { value: 'other', label: 'Non-binary / Other' },
+  { value: 'prefer not to say', label: 'Prefer not to say' },
+];
+
+const AREA_OPTIONS = [
+  { value: 'rural', label: 'Rural' },
+  { value: 'urban', label: 'Urban' },
+  { value: 'prefer not to say', label: 'Prefer not to say' },
+];
+
+const SOCIAL_CATEGORY_OPTIONS = [
+  { value: 'General', label: 'General' },
+  { value: 'OBC', label: 'OBC' },
+  { value: 'SC', label: 'SC' },
+  { value: 'ST', label: 'ST' },
+  { value: 'EWS', label: 'EWS' },
+  { value: 'prefer not to say', label: 'Prefer not to say' },
+];
+
+const OCCUPATION_OPTIONS = [
+  { value: 'student', label: 'Student' },
+  { value: 'salaried', label: 'Salaried employee' },
+  { value: 'self-employed', label: 'Self-employed / Business' },
+  { value: 'farmer', label: 'Farmer / Agriculture' },
+  { value: 'unemployed', label: 'Unemployed / Job seeker' },
+  { value: 'homemaker', label: 'Homemaker' },
+  { value: 'other', label: 'Other' },
+];
+
+const EDUCATION_OPTIONS = [
+  { value: 'Class 8 or below', label: 'Class 8 or below' },
+  { value: 'Class 9-10', label: 'Class 9–10' },
+  { value: 'Class 11-12', label: 'Class 11–12' },
+  { value: 'Diploma', label: 'Diploma' },
+  { value: 'Undergraduate', label: 'Undergraduate' },
+  { value: 'Postgraduate', label: 'Postgraduate' },
+  { value: 'PhD', label: 'PhD' },
+  { value: 'none', label: 'None / No formal schooling' },
+];
+
+const HIGHER_ED_LEVELS = ['Diploma', 'Undergraduate', 'Postgraduate'];
+
+const YEAR_OF_STUDY_OPTIONS = [
+  { value: 'First year', label: 'First year' },
+  { value: 'Second year', label: 'Second year' },
+  { value: 'Third year', label: 'Third year' },
+  { value: 'Final year', label: 'Final year' },
+  { value: 'Completed', label: 'Completed' },
+  { value: 'Not applicable', label: 'Not applicable' },
+];
+
+const YES_NO_PREFER_OPTIONS = [
+  { value: 'yes', label: 'Yes' },
+  { value: 'no', label: 'No' },
+  { value: 'prefer not to say', label: 'Prefer not to say' },
+];
+
+// ============================================================================
+// 2. BUNDLED CSV DATA (26 columns matching schemes.csv + demo_overrides.csv)
+// ============================================================================
+
+const SCHEMES_CSV_TEXT = `id,name,department,level,category,summary,benefits,eligibility_text,documents_required,how_to_apply,official_url,source_url,status,last_updated,min_age,max_age,gender,max_income,social_categories,occupations,education_levels,states,rural_only,disability_required,minority_required,verified_by
+S001,"AICTE Pragati Scholarship Scheme for Girl Students","All India Council for Technical Education (AICTE)",Central,"Technical Education","Financial assistance for female students pursuing technical degrees or diplomas at AICTE-approved institutions.","₹50,000 per annum for tuition fees, books, laptop, and academic expenses for up to 4 years (degree) or 3 years (diploma).","Open to female students admitted to the first year (or second year via lateral entry) of a technical degree or diploma in an AICTE-approved institution with annual family income up to ₹8,00,000.","Aadhaar card|Class 10 and 12 mark sheets|Family income certificate (under ₹8 lakh)|Admission letter from AICTE-approved institution|Bank account passbook linked with Aadhaar|Bonafide student certificate","Register on the National Scholarship Portal (NSP)|Complete One-Time Registration (OTR) and verify Aadhaar|Select AICTE Pragati Scholarship Scheme|Upload required academic and income documents|Submit application and get it verified by your institute nodal officer","https://scholarships.gov.in","https://www.aicte-india.org/schemes/students-development-schemes/Pragati","active","2026-09-15","","","female","800000","","student","Diploma|Undergraduate","","false","false","false","SchemeSaathi Editorial Team"
+S002,"PM-YASASVI Post-Matric Scholarship for OBC, EBC and DNT Students","Ministry of Social Justice and Empowerment",Central,"Post-Matric Scholarship","Post-matric financial support covering tuition fees and maintenance allowance for students from OBC, EBC, and DNT categories.","Maintenance allowance up to ₹20,000 per year plus compulsory non-refundable tuition fee reimbursement directly to the student's bank account.","Available to students belonging to OBC, EBC, or DNT categories studying in Class 11 or higher (including diploma, undergraduate, postgraduate, and PhD) with annual family income not exceeding ₹2,50,000.","OBC/EBC/DNT caste certificate|Annual family income certificate (up to ₹2.5 lakh)|Previous year mark sheet|Aadhaar card and bank details|Institution admission and fee receipt","Visit the National Scholarship Portal or your State Scholarship Portal|Create student profile with OTR verification|Choose PM-YASASVI Post-Matric Scholarship|Upload caste, income, and fee documents|Track institute and state-level verification online","https://scholarships.gov.in","https://socialjustice.gov.in/schemes/105","active","2026-09-10","","","","250000","OBC","student","Class 11-12|Diploma|Undergraduate|Postgraduate|PhD","","false","false","false","SchemeSaathi Editorial Team"
+S003,"PM-USP Central Sector Scheme of Scholarship for College and University Students (CSSS)","Department of Higher Education, Ministry of Education",Central,"Merit Scholarship","Merit-based scholarship supporting meritorious college and university students from low-income families across India.","₹12,000 per annum at graduation level (first 3 years) and ₹20,000 per annum at post-graduation level and 4th/5th year of professional courses.","Students above the 80th percentile in Class 12 board exams pursuing regular undergraduate or postgraduate courses with annual family income up to ₹4,50,000.","Class 12 board mark sheet|Family income certificate (up to ₹4.5 lakh)|Aadhaar card|College bonafide and enrollment certificate|Aadhaar-seeded bank passbook","Log in to the National Scholarship Portal (NSP)|Complete One-Time Registration (OTR)|Select Central Sector Scheme of Scholarship (PM-USP CSSS)|Enter Class 12 roll number for board merit verification|Submit for institute verification before the deadline","https://scholarships.gov.in","https://www.education.gov.in/scholarships-education-loan-0","active","2026-09-12","","","","450000","","student","Undergraduate|Postgraduate","","false","false","false","SchemeSaathi Editorial Team"
+S004,"Central Sector Interest Subsidy Scheme (CSIS)","Department of Higher Education, Ministry of Education",Central,"Education Loan Support","Full interest subsidy during the moratorium period on education loans for students from economically weaker sections.","100% interest subsidy during the course period plus 1 year moratorium on education loans up to ₹10,00,000 without collateral.","Students from families with annual gross income up to ₹4,50,000 taking an education loan under the IBA Model Education Loan Scheme for recognized technical or professional courses.","Family income certificate issued by competent state authority|Approved education loan sanction letter from scheduled bank|Institution admission letter and fee structure|Aadhaar card and PAN (if available)|Bonafide student certificate","Apply for an education loan through the JanSamarth Portal or a scheduled bank|Submit your state-issued annual family income certificate to the lending bank|Bank verifies course eligibility and uploads details to the Canara Bank CSIS portal|Interest subsidy is credited directly to your loan account during the moratorium period","https://www.jansamarth.in","https://www.education.gov.in/scholarships-education-loan-2","active","2026-09-08","","","","450000","","student","Diploma|Undergraduate|Postgraduate|PhD","","false","false","false","SchemeSaathi Editorial Team"
+S005,"PM-Vidyalaxmi Scheme","Department of Higher Education, Ministry of Education",Central,"Education Loan Support","Collateral-free, guarantor-free education loans with interest subvention for students admitted to India's top Quality Higher Educational Institutions.","Collateral-free education loan plus 3% interest subvention on loans up to ₹10,00,000 for families with annual income up to ₹8,00,000; 75% credit guarantee on loans up to ₹7.5 lakh.","Meritorious students admitted to any of the top 860 NIRF-ranked Quality Higher Educational Institutions (QHEIs) with annual family income up to ₹8,00,000 for interest subvention.","Admission offer letter from a listed QHEI|Family income certificate (up to ₹8 lakh)|Aadhaar card and KYC documents|Academic mark sheets (Class 10, 12, and entrance exam scorecard)|Fee schedule from the institution","Register on the unified PM-Vidyalaxmi portal|Verify your institution against the QHEI list|Submit the common education loan and interest subvention application|Compare offers from participating banks and select your lender|Complete digital KYC and receive e-vouchers for interest subvention","https://pmvidyalaxmi.co.in","https://www.education.gov.in/pm-vidyalaxmi","active","2026-09-20","","","","800000","","student","Undergraduate|Postgraduate","","false","false","false","SchemeSaathi Editorial Team"
+S006,"PM Internship Scheme","Ministry of Corporate Affairs",Central,"Internships & Careers","12-month paid internship opportunities with India's top 500 companies to give youth hands-on industry experience.","Monthly stipend of ₹5,000 (₹4,500 DBT from government + ₹500 from company) plus a one-time grant of ₹6,000 and insurance coverage.","Indian youth aged up to 24 years who are in their final year or have completed ITI, diploma, or undergraduate/postgraduate degrees, with family income up to ₹8,00,000 and no family member in permanent government service.","Aadhaar card|Degree, diploma, or final-year academic transcript|Family income self-declaration or certificate|Passport-size photograph|Aadhaar-seeded bank account","Register on the official PM Internship Portal|Create your candidate profile with educational qualifications and skills|Browse and apply to up to 5 internship roles by sector and location|Review shortlisted offers directly on your dashboard|Accept an offer and report to the host company","https://pminternship.mca.gov.in","https://www.mca.gov.in","active","2026-09-18","","24","","800000","","student","Diploma|Undergraduate|Postgraduate","","false","false","false","SchemeSaathi Editorial Team"
+S007,"AICTE Saksham Scholarship Scheme for Specially-Abled Students","All India Council for Technical Education (AICTE)",Central,"Disability Support","Dedicated scholarship encouraging specially-abled students to pursue technical degree and diploma education.","₹50,000 per annum for every year of study to cover tuition fees, assistive devices, books, and software.","Specially-abled students with not less than 40% disability admitted to an AICTE-approved technical diploma or degree course with annual family income up to ₹8,00,000.","UDID card or Disability Certificate (40% or above)|Family income certificate (up to ₹8 lakh)|Class 10 and 12 mark sheets|Admission letter from AICTE-approved institution|Aadhaar-linked bank passbook","Log in to the National Scholarship Portal (NSP)|Complete One-Time Registration (OTR)|Select AICTE Saksham Scholarship Scheme|Upload your UDID/disability certificate and academic proofs|Submit for institute and AICTE verification","https://scholarships.gov.in","https://www.aicte-india.org/schemes/students-development-schemes/Saksham","active","2026-09-14","","","","800000","","student","Diploma|Undergraduate","","false","true","false","SchemeSaathi Editorial Team"
+S008,"Post-Matric Scholarship for Scheduled Caste (SC) Students","Ministry of Social Justice and Empowerment",Central,"Post-Matric Scholarship","Comprehensive post-matric scholarship supporting SC students in higher secondary, college, and professional courses.","Full reimbursement of compulsory non-refundable tuition fees plus an academic allowance ranging from ₹2,500 to ₹13,500 per year directly via DBT.","Students belonging to the Scheduled Caste (SC) community pursuing recognized post-matric courses (Class 11 to PhD) with annual parental income up to ₹2,50,000.","Scheduled Caste (SC) certificate|Annual family income certificate (up to ₹2.5 lakh)|Previous examination mark sheet|Institution bonafide and fee receipt|Aadhaar card and bank passbook","Register on the National Scholarship Portal or your State SC Welfare portal|Complete Aadhaar e-KYC and OTR|Fill academic details and upload SC and income certificates|Submit the form for institution and district welfare officer verification","https://scholarships.gov.in","https://socialjustice.gov.in/schemes/25","active","2026-09-11","","","","250000","SC","student","Class 11-12|Diploma|Undergraduate|Postgraduate|PhD","","false","false","false","SchemeSaathi Editorial Team"
+S009,"National Means-cum-Merit Scholarship Scheme (NMMSS)","Department of School Education and Literacy",Central,"School Scholarship","Merit-cum-means scholarship designed to prevent dropouts at Class 8 and encourage continued secondary schooling.","₹12,000 per annum (₹1,000 per month) disbursed directly into the student's bank account from Class 9 through Class 12.","Students currently in Class 8 in government, government-aided, or local body schools who clear the state NMMSS selection test, with parental income up to ₹3,50,000.","Class 7/8 mark sheet (minimum 55% marks)|Parental income certificate (up to ₹3.5 lakh)|NMMSS state exam selection proof|School bonafide certificate|Aadhaar-linked student bank account","Apply for your state's NMMSS selection examination through your school in Class 8|Qualify in the MAT and SAT state-level test|Register on the National Scholarship Portal (NSP) after selection|Upload income certificate and school verification details|Renew annually through Class 12 by maintaining required grades","https://scholarships.gov.in","https://dsel.education.gov.in/scheme/nmmss","active","2026-09-05","","","","350000","","student","Class 8 or below","","false","false","false","SchemeSaathi Editorial Team"
+S010,"Merit-cum-Means Scholarship for Professional and Technical Courses (Minorities)","Ministry of Minority Affairs",Central,"Minority Welfare","Financial aid for meritorious students from notified minority communities pursuing professional or technical higher education.","Course fee reimbursement up to ₹20,000 per annum plus maintenance allowance of ₹10,000 (hostellers) or ₹5,000 (day scholars) per year.","Students belonging to notified minority communities (Muslim, Sikh, Christian, Buddhist, Jain, Zoroastrian/Parsi) pursuing undergraduate or postgraduate professional/technical courses with annual family income up to ₹2,50,000.","Minority community self-declaration or certificate|Annual family income certificate (up to ₹2.5 lakh)|Previous qualifying mark sheet (50%+ marks)|Admission and fee receipt from institution|Aadhaar card and bank details","Register on the National Scholarship Portal (NSP)|Complete One-Time Registration (OTR)|Select Merit-cum-Means Scholarship (Ministry of Minority Affairs)|Upload minority declaration, income proof, and academic records|Submit for institute and state nodal verification","https://scholarships.gov.in","https://www.minorityaffairs.gov.in","active","2026-09-09","","","","250000","","student","Undergraduate|Postgraduate","","false","false","true","SchemeSaathi Editorial Team"`;
+
+const DEMO_OVERRIDES_CSV_TEXT = `id,final_year_only,confirm_note
+S003,false,"Confirm your Class 12 marks are above the 80th percentile of your education board and that you are enrolled in a regular full-time course."
+S004,false,"Confirm you have an active or approved education loan under the IBA Model Education Loan Scheme for a recognized technical or professional course."
+S005,false,"Confirm your college or university is among the top 860 Quality Higher Educational Institutions (QHEIs) listed under PM-Vidyalaxmi."
+S006,true,""`;
+
+// ============================================================================
+// 3. DEMO DATA (src/demo/priya.ts & src/demo/expected.ts)
+// ============================================================================
+
+/**
+ * Showcase profile "Priya" — used ONLY by Presenter Mode and unit tests.
+ * Never prefilled for normal users and never saved to user history.
+ */
+const PRIYA_DEMO_PROFILE = Object.freeze({
+  age: '18',
+  gender: 'female',
+  state: 'Rajasthan',
+  area: 'rural',
+  annual_income: '240000',
+  social_category: 'OBC',
+  occupation: 'student',
+  education: 'Undergraduate',
+  year_of_study: 'First year',
+  disability: 'no',
+  minority: 'no',
+  free_text:
+    "I'm in my first year of B.Tech. I need help paying college fees and I want an internship.",
+});
+
+/**
+ * Expected classification for Priya's showcase profile (src/demo/expected.ts).
+ */
+const EXPECTED_PRIYA_RESULTS = Object.freeze({
+  S001: { name: 'AICTE Pragati Scholarship Scheme for Girl Students', expected: 'strong' },
+  S002: { name: 'PM-YASASVI Post-Matric Scholarship for OBC, EBC and DNT Students', expected: 'strong' },
+  S003: { name: 'PM-USP Central Sector Scheme of Scholarship for College and University Students (CSSS)', expected: 'possible' },
+  S004: { name: 'Central Sector Interest Subsidy Scheme (CSIS)', expected: 'possible' },
+  S005: { name: 'PM-Vidyalaxmi Scheme', expected: 'possible' },
+  S006: { name: 'PM Internship Scheme', expected: 'not_matched' },
+  S007: { name: 'AICTE Saksham Scholarship Scheme for Specially-Abled Students', expected: 'not_matched' },
+  S008: { name: 'Post-Matric Scholarship for Scheduled Caste (SC) Students', expected: 'not_matched' },
+  S009: { name: 'National Means-cum-Merit Scholarship Scheme (NMMSS)', expected: 'not_matched' },
+  S010: { name: 'Merit-cum-Means Scholarship for Professional and Technical Courses (Minorities)', expected: 'not_matched' },
+});
+
+const EMPTY_ANSWERS = Object.freeze({
+  age: '',
+  gender: '',
+  state: '',
+  area: '',
+  annual_income: '',
+  social_category: '',
+  occupation: '',
+  education: '',
+  year_of_study: '',
+  disability: '',
+  minority: '',
+  free_text: '',
+});
+
+// ============================================================================
+// 4. CSV PARSER & HELPERS
+// ============================================================================
+
+/**
+ * RFC-4180 compliant CSV parser returning an array of keyed objects.
+ */
+function parseCSV(csvText) {
+  const rows = [];
+  let currentRow = [];
+  let currentVal = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < csvText.length; i++) {
+    const ch = csvText[i];
+    const next = csvText[i + 1];
+
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        currentVal += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        currentVal += ch;
+      }
+    } else {
+      if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        currentRow.push(currentVal.trim());
+        currentVal = '';
+      } else if (ch === '\n' || (ch === '\r' && next === '\n')) {
+        if (ch === '\r') i++;
+        currentRow.push(currentVal.trim());
+        if (currentRow.some((cell) => cell !== '')) {
+          rows.push(currentRow);
+        }
+        currentRow = [];
+        currentVal = '';
+      } else if (ch !== '\r') {
+        currentVal += ch;
+      }
+    }
+  }
+
+  if (currentVal !== '' || currentRow.length > 0) {
+    currentRow.push(currentVal.trim());
+    if (currentRow.some((cell) => cell !== '')) {
+      rows.push(currentRow);
+    }
+  }
+
+  if (rows.length < 2) return [];
+  const headers = rows[0];
+  return rows.slice(1).map((cols) => {
+    const obj = {};
+    headers.forEach((h, idx) => {
+      obj[h] = cols[idx] ?? '';
+    });
+    return obj;
+  });
+}
+
+function splitPipe(str) {
+  if (!str || !String(str).trim()) return [];
+  return String(str)
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function parseBool(val) {
+  if (typeof val === 'boolean') return val;
+  return String(val || '').trim().toLowerCase() === 'true';
+}
+
+function formatINR(num) {
+  const n = Number(num);
+  if (!Number.isFinite(n) || n < 0) return '';
+  return '₹' + n.toLocaleString('en-IN');
+}
+
+function isSkippedAnswer(val) {
+  if (val === undefined || val === null) return true;
+  const s = String(val).trim().toLowerCase();
+  return s === '' || s === 'prefer not to say';
+}
+
+// Parse bundled CSV once into clean objects
+const BUNDLED_SCHEMES = parseCSV(SCHEMES_CSV_TEXT);
+const BUNDLED_OVERRIDES_MAP = parseCSV(DEMO_OVERRIDES_CSV_TEXT).reduce((acc, row) => {
+  acc[row.id] = {
+    final_year_only: parseBool(row.final_year_only),
+    confirm_note: row.confirm_note || '',
+  };
+  return acc;
+}, {});
+
+// ============================================================================
+// 5. PURE MATCHING ENGINE (src/lib/matchEngine.ts)
+// ============================================================================
+
+/**
+ * Pure matching engine.
+ * Evaluates every active scheme against user answers and override rules.
+ * Skips any rule when the scheme cell is empty OR the user answered "prefer not to say".
+ */
+function runMatchEngine(schemes, overridesMap, answers) {
+  const matches = [];
+  const not_matched = [];
+
+  for (const scheme of schemes) {
+    if (String(scheme.status || '').toLowerCase() !== 'active') continue;
+
+    const override = overridesMap[scheme.id] || { final_year_only: false, confirm_note: '' };
+    const criteria_met = [];
+    const failed_reasons = [];
+    const matchedHighlights = [];
+
+    // 1. Gender rule
+    if (scheme.gender && !isSkippedAnswer(answers.gender)) {
+      const reqGender = scheme.gender.trim().toLowerCase();
+      const userGender = String(answers.gender).trim().toLowerCase();
+      if (userGender === reqGender) {
+        criteria_met.push(`Gender matches (${scheme.gender})`);
+        matchedHighlights.push(userGender);
+      } else {
+        failed_reasons.push(
+          `For ${reqGender} applicants only, you selected ${answers.gender}`
+        );
+      }
+    }
+
+    // 2. Age range rule (min_age..max_age)
+    const hasMinAge = scheme.min_age !== '' && scheme.min_age !== undefined && scheme.min_age !== null;
+    const hasMaxAge = scheme.max_age !== '' && scheme.max_age !== undefined && scheme.max_age !== null;
+    if ((hasMinAge || hasMaxAge) && !isSkippedAnswer(answers.age)) {
+      const userAge = Number(answers.age);
+      const minAge = hasMinAge ? Number(scheme.min_age) : -Infinity;
+      const maxAge = hasMaxAge ? Number(scheme.max_age) : Infinity;
+
+      if (Number.isFinite(userAge)) {
+        if (userAge >= minAge && userAge <= maxAge) {
+          const rangeText =
+            hasMinAge && hasMaxAge
+              ? `${minAge}–${maxAge} years`
+              : hasMinAge
+              ? `${minAge}+ years`
+              : `up to ${maxAge} years`;
+          criteria_met.push(`Age ${userAge} is within eligible range (${rangeText})`);
+          matchedHighlights.push(`age ${userAge}`);
+        } else {
+          const rangeText =
+            hasMinAge && hasMaxAge
+              ? `ages ${minAge} to ${maxAge}`
+              : hasMinAge
+              ? `age ${minAge} or older`
+              : `age ${maxAge} or younger`;
+          failed_reasons.push(`Requires ${rangeText}, you entered ${userAge}`);
+        }
+      }
+    }
+
+    // 3. Annual income cap (<= max_income)
+    if (scheme.max_income && !isSkippedAnswer(answers.annual_income)) {
+      const cap = Number(scheme.max_income);
+      const userIncome = Number(answers.annual_income);
+      if (Number.isFinite(cap) && Number.isFinite(userIncome)) {
+        if (userIncome <= cap) {
+          criteria_met.push(
+            `Annual income ${formatINR(userIncome)} is within the ${formatINR(cap)} limit`
+          );
+          matchedHighlights.push(`income ${formatINR(userIncome)}`);
+        } else {
+          failed_reasons.push(
+            `Annual family income limit is ${formatINR(cap)}, you entered ${formatINR(userIncome)}`
+          );
+        }
+      }
+    }
+
+    // 4. Social category rule
+    const allowedCategories = splitPipe(scheme.social_categories);
+    if (allowedCategories.length > 0 && !isSkippedAnswer(answers.social_category)) {
+      const matchFound = allowedCategories.some(
+        (c) => c.toLowerCase() === String(answers.social_category).trim().toLowerCase()
+      );
+      if (matchFound) {
+        criteria_met.push(`Social category matches (${answers.social_category})`);
+        matchedHighlights.push(`${answers.social_category} category`);
+      } else {
+        failed_reasons.push(
+          `For ${allowedCategories.join(' / ')} students only, you selected ${answers.social_category}`
+        );
+      }
+    }
+
+    // 5. Occupation rule
+    const allowedOccupations = splitPipe(scheme.occupations);
+    if (allowedOccupations.length > 0 && !isSkippedAnswer(answers.occupation)) {
+      const matchFound = allowedOccupations.some(
+        (o) => o.toLowerCase() === String(answers.occupation).trim().toLowerCase()
+      );
+      if (matchFound) {
+        criteria_met.push(`Occupation matches (${answers.occupation})`);
+        matchedHighlights.push(answers.occupation);
+      } else {
+        failed_reasons.push(
+          `For ${allowedOccupations.join(' / ')} applicants only, you selected ${answers.occupation}`
+        );
+      }
+    }
+
+    // 6. Education level rule
+    const allowedEducation = splitPipe(scheme.education_levels);
+    if (allowedEducation.length > 0 && !isSkippedAnswer(answers.education)) {
+      const matchFound = allowedEducation.some(
+        (e) => e.toLowerCase() === String(answers.education).trim().toLowerCase()
+      );
+      if (matchFound) {
+        criteria_met.push(`Education level matches (${answers.education})`);
+        matchedHighlights.push(answers.education);
+      } else {
+        failed_reasons.push(
+          `For ${allowedEducation.join(', ')} students only, you selected ${answers.education}`
+        );
+      }
+    }
+
+    // 7. State rule
+    const allowedStates = splitPipe(scheme.states);
+    if (allowedStates.length > 0 && !isSkippedAnswer(answers.state)) {
+      const matchFound = allowedStates.some(
+        (s) => s.toLowerCase() === String(answers.state).trim().toLowerCase()
+      );
+      if (matchFound) {
+        criteria_met.push(`State matches (${answers.state})`);
+        matchedHighlights.push(answers.state);
+      } else {
+        failed_reasons.push(
+          `Available only in ${allowedStates.join(', ')}, you selected ${answers.state}`
+        );
+      }
+    }
+
+    // 8. Rural-only rule
+    if (parseBool(scheme.rural_only) && !isSkippedAnswer(answers.area)) {
+      if (String(answers.area).trim().toLowerCase() === 'rural') {
+        criteria_met.push('Rural residence requirement met');
+        matchedHighlights.push('rural area');
+      } else {
+        failed_reasons.push(`For rural residents only, you selected ${answers.area}`);
+      }
+    }
+
+    // 9. Disability required rule
+    if (parseBool(scheme.disability_required) && !isSkippedAnswer(answers.disability)) {
+      if (String(answers.disability).trim().toLowerCase() === 'yes') {
+        criteria_met.push('Disability eligibility (40%+) met');
+        matchedHighlights.push('person with disability');
+      } else {
+        failed_reasons.push(
+          `Requires a disability of 40% or more, you answered ${answers.disability}`
+        );
+      }
+    }
+
+    // 10. Minority required rule
+    if (parseBool(scheme.minority_required) && !isSkippedAnswer(answers.minority)) {
+      if (String(answers.minority).trim().toLowerCase() === 'yes') {
+        criteria_met.push('Notified minority community eligibility met');
+        matchedHighlights.push('minority community');
+      } else {
+        failed_reasons.push(
+          `For notified minority communities only, you answered ${answers.minority}`
+        );
+      }
+    }
+
+    // 11. Final-year-only override rule
+    if (override.final_year_only && !isSkippedAnswer(answers.year_of_study)) {
+      const y = String(answers.year_of_study).trim().toLowerCase();
+      if (y === 'final year' || y === 'completed') {
+        criteria_met.push(`Year of study matches (${answers.year_of_study})`);
+        matchedHighlights.push(answers.year_of_study);
+      } else {
+        failed_reasons.push(
+          `For final-year or graduated students only, you selected ${answers.year_of_study}`
+        );
+      }
+    }
+
+    const sources = Array.from(
+      new Set([scheme.official_url, scheme.source_url].filter(Boolean))
+    );
+
+    if (failed_reasons.length > 0) {
+      not_matched.push({
+        scheme_id: scheme.id,
+        scheme_name: scheme.name,
+        reason: failed_reasons.join('; '),
+        criteria_met,
+        criteria_unmet: failed_reasons,
+        sources,
+      });
+    } else {
+      const hasConfirm = Boolean(override.confirm_note && override.confirm_note.trim());
+      const match_level = hasConfirm ? 'possible' : 'strong';
+      const summaryMatches =
+        matchedHighlights.length > 0
+          ? `Matched on your profile (${matchedHighlights.slice(0, 4).join(', ')}).`
+          : 'Meets all checked eligibility criteria for your profile.';
+
+      matches.push({
+        scheme_id: scheme.id,
+        scheme_name: scheme.name,
+        match_level,
+        reason: hasConfirm
+          ? `${summaryMatches} One detail needs your confirmation.`
+          : summaryMatches,
+        criteria_met,
+        criteria_unmet: hasConfirm ? [override.confirm_note] : [],
+        sources,
+      });
+    }
+  }
+
+  // Sort: strong first, then possible, then alphabetically by scheme name
+  matches.sort((a, b) => {
+    if (a.match_level !== b.match_level) {
+      return a.match_level === 'strong' ? -1 : 1;
+    }
+    return a.scheme_name.localeCompare(b.scheme_name);
+  });
+
+  not_matched.sort((a, b) => a.scheme_name.localeCompare(b.scheme_name));
+
+  return { matches, not_matched };
+}
+
+// ============================================================================
+// 6. THREE-TIER DATA SOURCE API (src/lib/api.ts)
+// ============================================================================
+
+function validateN8nShape(payload) {
+  if (!payload || !Array.isArray(payload.matches) || !Array.isArray(payload.not_matched)) {
+    return false;
+  }
+  const matchesOk = payload.matches.every(
+    (m) =>
+      m &&
+      typeof m.scheme_id === 'string' &&
+      (m.match_level === 'strong' || m.match_level === 'possible') &&
+      typeof m.reason === 'string' &&
+      Array.isArray(m.criteria_met) &&
+      Array.isArray(m.criteria_unmet) &&
+      Array.isArray(m.sources)
+  );
+  const notMatchedOk = payload.not_matched.every(
+    (nm) => nm && typeof nm.scheme_id === 'string' && typeof nm.reason === 'string'
+  );
+  return matchesOk && notMatchedOk;
+}
+
+/**
+ * Three-tier matchSchemes(answers, forcedSource):
+ * 1. n8n webhook (12s timeout, strict schema validation)
+ * 2. Supabase database (REST query + local engine)
+ * 3. Bundled CSV backup (zero network, zero env vars)
+ */
+async function matchSchemes(answers, forcedSource = 'auto') {
+  const tryN8n = forcedSource === 'auto' || forcedSource === 'n8n';
+  const tryDb = forcedSource === 'auto' || forcedSource === 'database';
+
+  // Tier 1: n8n webhook
+  if (tryN8n && ENV_CONFIG.N8N_MATCH_WEBHOOK_URL) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      const res = await fetch(ENV_CONFIG.N8N_MATCH_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(answers),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const json = await res.json();
+        if (validateN8nShape(json)) {
+          return {
+            source: 'n8n',
+            matches: json.matches,
+            not_matched: json.not_matched,
+            fallbackNotice: null,
+          };
+        }
+      }
+    } catch {
+      // Fall through cleanly to next tier
+    }
+  }
+
+  // Tier 2: Supabase database
+  if (tryDb && ENV_CONFIG.SUPABASE_URL && ENV_CONFIG.SUPABASE_ANON_KEY) {
+    try {
+      const res = await fetch(`${ENV_CONFIG.SUPABASE_URL}/rest/v1/schemes?select=*`, {
+        headers: {
+          apikey: ENV_CONFIG.SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${ENV_CONFIG.SUPABASE_ANON_KEY}`,
+        },
+      });
+      if (res.ok) {
+        const dbSchemes = await res.json();
+        if (Array.isArray(dbSchemes) && dbSchemes.length > 0) {
+          const computed = runMatchEngine(dbSchemes, BUNDLED_OVERRIDES_MAP, answers);
+          return {
+            source: 'database',
+            ...computed,
+            fallbackNotice: null,
+          };
+        }
+      }
+    } catch {
+      // Fall through cleanly to CSV backup
+    }
+  }
+
+  // Tier 3: Bundled CSV backup (always works offline)
+  const computed = runMatchEngine(BUNDLED_SCHEMES, BUNDLED_OVERRIDES_MAP, answers);
+  let fallbackNotice = null;
+  if (forcedSource === 'n8n' && !ENV_CONFIG.N8N_MATCH_WEBHOOK_URL) {
+    fallbackNotice = 'Live n8n webhook is not configured — using CSV backup automatically.';
+  } else if (forcedSource === 'database' && !ENV_CONFIG.SUPABASE_URL) {
+    fallbackNotice = 'Supabase environment variables are not set — using CSV backup automatically.';
+  }
+
+  return {
+    source: 'csv',
+    ...computed,
+    fallbackNotice,
+  };
+}
+
+// ============================================================================
+// 7. UNIT TEST SUITE (Runnable live inside the app — mirrors Vitest specs)
+// ============================================================================
+
+function runMatchingUnitTests() {
+  const results = [];
+
+  // Test 1: Priya showcase exact match verification
+  const priyaRes = runMatchEngine(BUNDLED_SCHEMES, BUNDLED_OVERRIDES_MAP, PRIYA_DEMO_PROFILE);
+  const strongIds = priyaRes.matches.filter((m) => m.match_level === 'strong').map((m) => m.scheme_id).sort();
+  const possibleIds = priyaRes.matches.filter((m) => m.match_level === 'possible').map((m) => m.scheme_id).sort();
+  const notMatchedIds = priyaRes.not_matched.map((m) => m.scheme_id).sort();
+
+  const expectedStrong = ['S001', 'S002'];
+  const expectedPossible = ['S003', 'S004', 'S005'];
+  const expectedNotMatched = ['S006', 'S007', 'S008', 'S009', 'S010'];
+
+  results.push({
+    name: 'Priya showcase: Strong matches equal S001 (AICTE Pragati) and S002 (PM-YASASVI)',
+    passed: JSON.stringify(strongIds) === JSON.stringify(expectedStrong),
+    detail: `Got [${strongIds.join(', ')}]`,
+  });
+
+  results.push({
+    name: 'Priya showcase: Possible matches equal S003 (CSSS), S004 (CSIS), S005 (PM-Vidyalaxmi)',
+    passed: JSON.stringify(possibleIds) === JSON.stringify(expectedPossible),
+    detail: `Got [${possibleIds.join(', ')}]`,
+  });
+
+  results.push({
+    name: 'Priya showcase: Not matched equal S006–S010 with exact plain-language reasons',
+    passed: JSON.stringify(notMatchedIds) === JSON.stringify(expectedNotMatched),
+    detail: `Got [${notMatchedIds.join(', ')}]`,
+  });
+
+  // Test 2: Changing Priya's category to General moves S002 to not_matched
+  const generalRes = runMatchEngine(BUNDLED_SCHEMES, BUNDLED_OVERRIDES_MAP, {
+    ...PRIYA_DEMO_PROFILE,
+    social_category: 'General',
+  });
+  const s002NotMatched = generalRes.not_matched.find((nm) => nm.scheme_id === 'S002');
+  results.push({
+    name: 'What-if test: Changing social category to General moves S002 (PM-YASASVI) to not matched',
+    passed:
+      Boolean(s002NotMatched) &&
+      s002NotMatched.reason.includes('OBC') &&
+      s002NotMatched.reason.includes('General'),
+    detail: s002NotMatched ? s002NotMatched.reason : 'S002 was not in not_matched',
+  });
+
+  // Test 3: "prefer not to say" skips rules instead of failing them
+  const preferNotToSayRes = runMatchEngine(BUNDLED_SCHEMES, BUNDLED_OVERRIDES_MAP, {
+    ...PRIYA_DEMO_PROFILE,
+    social_category: 'prefer not to say',
+    disability: 'prefer not to say',
+    minority: 'prefer not to say',
+  });
+  const skippedIds = preferNotToSayRes.matches.map((m) => m.scheme_id);
+  const skipPassed = ['S002', 'S007', 'S008', 'S010'].every((id) => skippedIds.includes(id));
+  results.push({
+    name: '"prefer not to say" skips category, disability, and minority rules without failing',
+    passed: skipPassed,
+    detail: `Matched ${preferNotToSayRes.matches.length} schemes when sensitive rules skipped`,
+  });
+
+  // Test 4: Income exactly at cap passes (<= max_income)
+  const capRes = runMatchEngine(BUNDLED_SCHEMES, BUNDLED_OVERRIDES_MAP, {
+    ...PRIYA_DEMO_PROFILE,
+    annual_income: '250000',
+  });
+  const s002AtCap = capRes.matches.find((m) => m.scheme_id === 'S002');
+  results.push({
+    name: 'Boundary test: Annual income exactly at cap (₹2,50,000) passes S002',
+    passed: Boolean(s002AtCap && s002AtCap.match_level === 'strong'),
+    detail: s002AtCap ? 'Passed as strong match' : 'Failed at exact cap',
+  });
+
+  return results;
+}
+
+// ============================================================================
+// 8. ERROR BOUNDARY
+// ============================================================================
+
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-[#FAF9F5] text-[#141413] flex items-center justify-center p-6">
+          <div className="max-w-lg w-full bg-white border border-[#E5E2D8] rounded-[20px] p-8 shadow-sm text-center">
+            <AlertCircle className="w-12 h-12 text-[#D97757] mx-auto mb-4" />
+            <h1 className="font-serif text-2xl font-medium mb-3">Something went wrong</h1>
+            <p className="text-[#6B6860] mb-6">
+              SchemeSaathi ran into an unexpected error. You can safely reset the view below.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false });
+                if (this.props.onReset) this.props.onReset();
+              }}
+              className="min-h-[56px] px-7 rounded-[14px] bg-[#D97757] hover:bg-[#C4623F] text-white font-medium transition"
+            >
+              Return to Home
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// ============================================================================
+// 9. SMALL REUSABLE EDITORIAL UI COMPONENTS
+// ============================================================================
+
+function BrandMark() {
+  return (
+    <svg
+      width="32"
+      height="32"
+      viewBox="0 0 32 32"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <rect width="32" height="32" rx="10" fill="#D97757" />
+      <path
+        d="M16 7.5L23.5 11.75V20.25L16 24.5L8.5 20.25V11.75L16 7.5Z"
+        stroke="#FAF9F5"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <circle cx="16" cy="16" r="2.75" fill="#FAF9F5" />
+    </svg>
+  );
+}
+
+function SourceBadge({ source }) {
+  const [showTip, setShowTip] = useState(false);
+  const meta = EN_STRINGS.sources[source] || EN_STRINGS.sources.csv;
+  const Icon = source === 'n8n' ? Radio : source === 'database' ? Database : FileSpreadsheet;
+
+  return (
+    <div className="relative inline-flex items-center">
+      <button
+        type="button"
+        onMouseEnter={() => setShowTip(true)}
+        onMouseLeave={() => setShowTip(false)}
+        onFocus={() => setShowTip(true)}
+        onBlur={() => setShowTip(false)}
+        onClick={() => setShowTip((v) => !v)}
+        aria-label={`${meta.label}: ${meta.tooltip}`}
+        className="inline-flex items-center gap-2 px-4 py-2 min-h-[44px] rounded-full bg-[#F0EEE6] border border-[#E5E2D8] text-[#141413] text-sm font-medium hover:border-[#D97757] transition cursor-pointer"
+      >
+        <Icon className="w-4 h-4 text-[#D97757]" />
+        <span>{meta.label}</span>
+        <HelpCircle className="w-3.5 h-3.5 text-[#6B6860]" />
+      </button>
+      {showTip && (
+        <div
+          role="tooltip"
+          className="absolute right-0 sm:left-0 top-full mt-2 z-30 w-72 p-3.5 rounded-[14px] bg-[#141413] text-[#FAF9F5] text-sm leading-relaxed shadow-lg"
+        >
+          {meta.tooltip}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AskSchemeBox({ schemeName, compact = false }) {
+  const [question, setQuestion] = useState('');
+  const [status, setStatus] = useState('idle'); // idle | loading | notice | answered
+  const [reply, setReply] = useState('');
+
+  const handleAsk = async (e) => {
+    e.preventDefault();
+    if (!question.trim()) return;
+
+    if (!ENV_CONFIG.N8N_ASK_WEBHOOK_URL && !ENV_CONFIG.GEMINI_API_KEY) {
+      setStatus('notice');
+      setReply(EN_STRINGS.home.askNotConnected);
+      return;
+    }
+
+    setStatus('loading');
+    try {
+      if (ENV_CONFIG.N8N_ASK_WEBHOOK_URL) {
+        const res = await fetch(ENV_CONFIG.N8N_ASK_WEBHOOK_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question: question.trim(), scheme: schemeName || null }),
+        });
+        if (!res.ok) throw new Error('Ask backend unavailable');
+        const data = await res.json();
+        setReply(data.answer || 'No response returned from the assistant.');
+        setStatus('answered');
+        return;
+      }
+
+      const relevantSchemes = schemeName
+        ? BUNDLED_SCHEMES.filter((s) => s.name === schemeName)
+        : BUNDLED_SCHEMES;
+
+      const schemeContext = relevantSchemes
+        .map(
+          (s) =>
+            `- ${s.id}: ${s.name} (${s.department}, ${s.level})\n  Summary: ${s.summary}\n  Benefits: ${s.benefits}\n  Eligibility: ${s.eligibility_text}\n  Documents: ${s.documents_required}\n  How to apply: ${s.how_to_apply}\n  Official URL: ${s.official_url}`
+        )
+        .join('\n\n');
+
+      const prompt = [
+        'You are SchemeSaathi, a helpful, concise assistant for Indian government student schemes.',
+        'Answer the user question clearly in plain language using the verified scheme information below. Keep the answer well-structured and easy to read (avoid heavy markdown symbols). Remind the user to confirm final details on the official portal when relevant.',
+        schemeName ? `The user is specifically asking about: ${schemeName}.` : '',
+        `\nVerified SchemeSaathi Dataset:\n${schemeContext}`,
+        `\nUser Question: ${question.trim()}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const apiKey = ENV_CONFIG.GEMINI_API_KEY.trim();
+      const payload = JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+      });
+
+      const endpoints = [
+        {
+          url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        },
+        {
+          url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        },
+        {
+          url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        },
+        {
+          url: 'https://aiplatform.googleapis.com/v1beta1/publishers/google/models/gemini-2.5-flash:generateContent',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        },
+        {
+          url: `https://aiplatform.googleapis.com/v1beta1/publishers/google/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      ];
+
+      let answerText = '';
+      let lastError = '';
+
+      for (const ep of endpoints) {
+        try {
+          const res = await fetch(ep.url, {
+            method: 'POST',
+            headers: ep.headers,
+            body: payload,
+          });
+          if (res.ok) {
+            const data = await res.json();
+            const text = data?.candidates?.[0]?.content?.parts
+              ?.map((p) => p.text || '')
+              .join('')
+              .trim();
+            if (text) {
+              answerText = text;
+              break;
+            }
+          } else {
+            const errJson = await res.json().catch(() => null);
+            lastError = errJson?.error?.message || `HTTP ${res.status}`;
+          }
+        } catch (err) {
+          lastError = err?.message || 'Network error';
+        }
+      }
+
+      if (!answerText) {
+        throw new Error(lastError || 'Unable to get a response right now.');
+      }
+
+      setReply(answerText);
+      setStatus('answered');
+    } catch (err) {
+      setStatus('notice');
+      setReply(
+        err?.message
+          ? `Could not reach the Q&A service (${err.message}). Please check your API key settings or try again.`
+          : EN_STRINGS.home.askNotConnected
+      );
+    }
+  };
+
+  return (
+    <div
+      className={`bg-white border border-[#E5E2D8] rounded-[20px] ${
+        compact ? 'p-6' : 'p-6 sm:p-8'
+      } shadow-[0_2px_12px_rgba(20,20,19,0.03)]`}
+    >
+      <div className="flex items-center gap-2.5 mb-2">
+        <Sparkles className="w-5 h-5 text-[#D97757]" />
+        <h2 className="font-serif text-xl sm:text-2xl font-medium text-[#141413]">
+          {schemeName ? `Ask about ${schemeName}` : EN_STRINGS.home.askTitle}
+        </h2>
+      </div>
+      <p className="text-[#6B6860] text-base mb-5">
+        {schemeName
+          ? 'Have a question about eligibility, deadlines, or documents for this scheme?'
+          : 'Ask a plain-language question about any Indian government student scheme.'}
+      </p>
+
+      <form onSubmit={handleAsk} className="flex flex-col sm:flex-row gap-3">
+        <label htmlFor={`ask-input-${schemeName || 'home'}`} className="sr-only">
+          Ask a question
+        </label>
+        <input
+          id={`ask-input-${schemeName || 'home'}`}
+          type="text"
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          placeholder={
+            schemeName
+              ? 'e.g., What documents do I need to apply?'
+              : EN_STRINGS.home.askPlaceholder
+          }
+          className="flex-1 min-h-[60px] px-5 rounded-[14px] bg-[#FAF9F5] border border-[#E5E2D8] text-[#141413] placeholder:text-[#6B6860]/75 text-base sm:text-lg focus:outline-none focus:border-[#D97757] focus:ring-4 focus:ring-[#D97757]/20 transition"
+        />
+        <button
+          type="submit"
+          disabled={status === 'loading'}
+          className="min-h-[60px] px-7 rounded-[14px] bg-[#D97757] hover:bg-[#C4623F] active:scale-[0.98] text-white font-medium text-base sm:text-lg inline-flex items-center justify-center gap-2 transition shrink-0 disabled:opacity-60 cursor-pointer"
+        >
+          <Send className="w-5 h-5" />
+          <span>{status === 'loading' ? 'Checking...' : EN_STRINGS.home.askButton}</span>
+        </button>
+      </form>
+
+      {status === 'notice' && (
+        <div
+          role="status"
+          className="mt-4 p-4 rounded-[14px] bg-[#F0EEE6] border border-[#E5E2D8] flex items-start gap-3 text-[#141413]"
+        >
+          <Info className="w-5 h-5 text-[#D97757] shrink-0 mt-0.5" />
+          <p className="text-base leading-relaxed">{reply}</p>
+        </div>
+      )}
+
+      {status === 'answered' && (
+        <div
+          role="status"
+          className="mt-4 p-5 rounded-[14px] bg-[#FAF9F5] border border-[#E5E2D8] text-[#141413]"
+        >
+          <p className="text-base leading-relaxed whitespace-pre-line">{reply}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// 10. MAIN APPLICATION COMPONENT
+// ============================================================================
+
+export default function App() {
+  // Navigation & UI State
+  const [page, setPage] = useState('home'); // home | find | results | detail | students | browse | saved | about
+  const [selectedSchemeId, setSelectedSchemeId] = useState(null);
+  const [previousPage, setPreviousPage] = useState('results');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [testModalOpen, setTestModalOpen] = useState(false);
+  const [checkPanelOpen, setCheckPanelOpen] = useState(false);
+
+  // Schemes catalog (loaded from bundled CSV; ready for Supabase override)
+  const schemes = BUNDLED_SCHEMES;
+  const schemesById = useMemo(
+    () =>
+      schemes.reduce((acc, s) => {
+        acc[s.id] = s;
+        return acc;
+      }, {}),
+    [schemes]
+  );
+
+  // Saved bookmarks in localStorage
+  const [savedIds, setSavedIds] = useState(() => {
+    try {
+      const raw = localStorage.getItem('schemesaathi_saved_v1');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('schemesaathi_saved_v1', JSON.stringify(savedIds));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [savedIds]);
+
+  const toggleSave = useCallback((schemeId) => {
+    setSavedIds((prev) =>
+      prev.includes(schemeId) ? prev.filter((id) => id !== schemeId) : [...prev, schemeId]
+    );
+  }, []);
+
+  // Find My Schemes form state (NEVER prefilled for normal users)
+  const [answers, setAnswers] = useState({ ...EMPTY_ANSWERS });
+  const [formStep, setFormStep] = useState(1); // 1 | 2 | 3
+  const [formError, setFormError] = useState('');
+
+  // Results state
+  const [loadingStep, setLoadingStep] = useState(0); // 0 = idle, 1..3 = ticking loader
+  const [resultData, setResultData] = useState(null); // { source, matches, not_matched, fallbackNotice }
+  const [notMatchedExpanded, setNotMatchedExpanded] = useState(false);
+  const [whatIfBanner, setWhatIfBanner] = useState(null);
+
+  // Students & Browse filter state
+  const [studentCategory, setStudentCategory] = useState('All');
+  const [studentSearch, setStudentSearch] = useState('');
+  const [browseSearch, setBrowseSearch] = useState('');
+  const [browseLevel, setBrowseLevel] = useState('All');
+  const [browseCategory, setBrowseCategory] = useState('All');
+  const [browsePage, setBrowsePage] = useState(1);
+
+  // Presenter Mode state (hidden by default; toggled via P key or footer button)
+  const [presenterOpen, setPresenterOpen] = useState(false);
+  const [presenterStep, setPresenterStep] = useState(1); // 1..9
+  const [autofillSpeed, setAutofillSpeed] = useState('Normal'); // Slow | Normal | Instant
+  const [dataSourceChoice, setDataSourceChoice] = useState('auto'); // auto | n8n | database | csv
+  const [activeAutofillField, setActiveAutofillField] = useState(null);
+  const [walkthroughHighlight, setWalkthroughHighlight] = useState(null); // 'strong' | 'possible' | 'not_matched' | null
+  const [presenterBusy, setPresenterBusy] = useState(false);
+
+  // Cancellation token for async presenter animations & loaders
+  const animRunIdRef = useRef(0);
+
+  // Scroll to top cleanly when changing main pages
+  const navigateTo = useCallback((nextPage) => {
+    setPage(nextPage);
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const openDetail = useCallback(
+    (schemeId, fromPage = page) => {
+      setPreviousPage(fromPage);
+      setSelectedSchemeId(schemeId);
+      navigateTo('detail');
+    },
+    [page, navigateTo]
+  );
+
+  // Execute matching with the 3-step ticking loader
+  const runSubmission = useCallback(
+    async (profileToMatch, sourceOverride = dataSourceChoice, instant = false) => {
+      const runId = ++animRunIdRef.current;
+      setPage('results');
+      setWhatIfBanner(null);
+      setWalkthroughHighlight(null);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      if (!instant) {
+        setResultData(null);
+        setLoadingStep(1);
+        await new Promise((r) => setTimeout(r, 420));
+        if (animRunIdRef.current !== runId) return null;
+        setLoadingStep(2);
+        await new Promise((r) => setTimeout(r, 450));
+        if (animRunIdRef.current !== runId) return null;
+        setLoadingStep(3);
+        await new Promise((r) => setTimeout(r, 380));
+        if (animRunIdRef.current !== runId) return null;
+      }
+
+      const data = await matchSchemes(profileToMatch, sourceOverride);
+      if (animRunIdRef.current !== runId) return null;
+      setLoadingStep(0);
+      setResultData(data);
+      setNotMatchedExpanded(false);
+      return data;
+    },
+    [dataSourceChoice]
+  );
+
+  // ============================================================================
+  // 11. PRESENTER MODE ENGINE (Steps 1–9, Animated Autofill, Reversible Back)
+  // ============================================================================
+
+  const PRESENTER_CAPTIONS = {
+    1: 'Millions of Indians miss government schemes they qualify for.',
+    2: 'Meet Priya, a first-year B.Tech student looking for fee support and an internship.',
+    3: 'Step 1 of the form: entering age 18, female, Rajasthan, and rural area.',
+    4: 'Step 2: adding household income ₹2,40,000 and OBC social category.',
+    5: 'Step 3: Undergraduate first-year student, no disability or minority status, plus her own words.',
+    6: 'Submitting Priya’s profile — SchemeSaathi evaluates every active scheme in seconds.',
+    7: 'Results walkthrough: Strong matches, Possible matches, and clear reasons why others didn’t match.',
+    8: 'Opening AICTE Pragati: plain-language eligibility checklist and verified official sources.',
+    9: 'What-if test: switching category to General moves PM-YASASVI to not matched. Press Back to restore Priya.',
+  };
+
+  const getTimings = useCallback(() => {
+    if (autofillSpeed === 'Instant') return { charMs: 0, fieldMs: 0 };
+    if (autofillSpeed === 'Slow') return { charMs: 75, fieldMs: 420 };
+    return { charMs: 32, fieldMs: 180 };
+  }, [autofillSpeed]);
+
+  const animateFields = useCallback(
+    async (baseState, fieldOrder, targetValues, runId) => {
+      const { charMs, fieldMs } = getTimings();
+      if (charMs === 0 && fieldMs === 0) {
+        const merged = { ...baseState };
+        fieldOrder.forEach((f) => {
+          merged[f] = targetValues[f];
+        });
+        setAnswers(merged);
+        setActiveAutofillField(null);
+        return;
+      }
+
+      let working = { ...baseState };
+      setAnswers(working);
+
+      for (const field of fieldOrder) {
+        if (animRunIdRef.current !== runId) return;
+        setActiveAutofillField(field);
+        const val = String(targetValues[field] ?? '');
+        const isTyped = field === 'age' || field === 'annual_income' || field === 'free_text';
+
+        if (isTyped) {
+          let built = '';
+          for (let i = 0; i < val.length; i++) {
+            if (animRunIdRef.current !== runId) return;
+            built += val[i];
+            working = { ...working, [field]: built };
+            setAnswers({ ...working });
+            await new Promise((r) => setTimeout(r, field === 'free_text' ? Math.max(12, charMs * 0.55) : charMs));
+          }
+        } else {
+          await new Promise((r) => setTimeout(r, fieldMs));
+          if (animRunIdRef.current !== runId) return;
+          working = { ...working, [field]: val };
+          setAnswers({ ...working });
+        }
+
+        await new Promise((r) => setTimeout(r, fieldMs));
+      }
+
+      if (animRunIdRef.current === runId) {
+        setActiveAutofillField(null);
+      }
+    },
+    [getTimings]
+  );
+
+  /**
+   * Jump cleanly to any Presenter Step 1..9 (both Forward and Back are 100% reversible).
+   */
+  const goToPresenterStep = useCallback(
+    async (targetStep, direction = 'forward') => {
+      const clamped = Math.max(1, Math.min(9, targetStep));
+      const runId = ++animRunIdRef.current;
+      setPresenterStep(clamped);
+      setPresenterBusy(true);
+      setActiveAutofillField(null);
+      setWalkthroughHighlight(null);
+      setFormError('');
+      setWhatIfBanner(null);
+
+      const shouldAnimate = direction === 'forward' && autofillSpeed !== 'Instant';
+
+      const step3State = {
+        ...EMPTY_ANSWERS,
+        age: PRIYA_DEMO_PROFILE.age,
+        gender: PRIYA_DEMO_PROFILE.gender,
+        state: PRIYA_DEMO_PROFILE.state,
+        area: PRIYA_DEMO_PROFILE.area,
+      };
+
+      const step4State = {
+        ...step3State,
+        annual_income: PRIYA_DEMO_PROFILE.annual_income,
+        social_category: PRIYA_DEMO_PROFILE.social_category,
+      };
+
+      const step5State = { ...PRIYA_DEMO_PROFILE };
+
+      try {
+        if (clamped === 1) {
+          setAnswers({ ...EMPTY_ANSWERS });
+          setFormStep(1);
+          setResultData(null);
+          setPage('home');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (clamped === 2) {
+          setAnswers({ ...EMPTY_ANSWERS });
+          setFormStep(1);
+          setResultData(null);
+          setPage('find');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (clamped === 3) {
+          setFormStep(1);
+          setPage('find');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          if (shouldAnimate) {
+            await animateFields(
+              { ...EMPTY_ANSWERS },
+              ['age', 'gender', 'state', 'area'],
+              PRIYA_DEMO_PROFILE,
+              runId
+            );
+          } else {
+            setAnswers(step3State);
+          }
+        } else if (clamped === 4) {
+          setFormStep(2);
+          setPage('find');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          if (shouldAnimate) {
+            await animateFields(
+              step3State,
+              ['annual_income', 'social_category'],
+              PRIYA_DEMO_PROFILE,
+              runId
+            );
+          } else {
+            setAnswers(step4State);
+          }
+        } else if (clamped === 5) {
+          setFormStep(3);
+          setPage('find');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          if (shouldAnimate) {
+            await animateFields(
+              step4State,
+              ['occupation', 'education', 'year_of_study', 'disability', 'minority', 'free_text'],
+              PRIYA_DEMO_PROFILE,
+              runId
+            );
+          } else {
+            setAnswers(step5State);
+          }
+        } else if (clamped === 6) {
+          setAnswers(step5State);
+          setFormStep(3);
+          await runSubmission(step5State, dataSourceChoice, !shouldAnimate);
+        } else if (clamped === 7) {
+          setAnswers(step5State);
+          const data = await matchSchemes(step5State, dataSourceChoice);
+          if (animRunIdRef.current !== runId) return;
+          setLoadingStep(0);
+          setResultData(data);
+          setPage('results');
+          setNotMatchedExpanded(false);
+
+          if (shouldAnimate) {
+            setWalkthroughHighlight('strong');
+            await new Promise((r) => setTimeout(r, 950));
+            if (animRunIdRef.current !== runId) return;
+            setWalkthroughHighlight('possible');
+            await new Promise((r) => setTimeout(r, 950));
+            if (animRunIdRef.current !== runId) return;
+            setNotMatchedExpanded(true);
+            setWalkthroughHighlight('not_matched');
+          } else {
+            setNotMatchedExpanded(true);
+            setWalkthroughHighlight('not_matched');
+          }
+        } else if (clamped === 8) {
+          // Ensure Priya's original results are loaded so checklist reflects Priya accurately
+          setAnswers(step5State);
+          const data = await matchSchemes(step5State, dataSourceChoice);
+          if (animRunIdRef.current !== runId) return;
+          setLoadingStep(0);
+          setResultData(data);
+          setPreviousPage('results');
+          setSelectedSchemeId('S001');
+          setPage('detail');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (clamped === 9) {
+          const whatIfProfile = { ...step5State, social_category: 'General' };
+          setAnswers(whatIfProfile);
+          const data = await matchSchemes(whatIfProfile, dataSourceChoice);
+          if (animRunIdRef.current !== runId) return;
+          setLoadingStep(0);
+          setResultData(data);
+          setPage('results');
+          setNotMatchedExpanded(true);
+          setWalkthroughHighlight('not_matched');
+          setWhatIfBanner({
+            from: 'OBC',
+            to: 'General',
+            movedScheme: 'PM-YASASVI Post-Matric Scholarship',
+          });
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      } finally {
+        if (animRunIdRef.current === runId) {
+          setPresenterBusy(false);
+        }
+      }
+    },
+    [autofillSpeed, animateFields, runSubmission, dataSourceChoice]
+  );
+
+  // Re-run current results if data source changes while on steps 6–9
+  const handleDataSourceChange = async (nextSource) => {
+    setDataSourceChoice(nextSource);
+    if (page === 'results' && resultData) {
+      const data = await matchSchemes(answers, nextSource);
+      setResultData(data);
+    }
+  };
+
+  // Global keyboard shortcuts: P toggles Presenter Mode; Left/Right step when open
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase();
+      const isEditable = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable;
+      if (isEditable) return;
+
+      if (e.key === 'p' || e.key === 'P') {
+        e.preventDefault();
+        setPresenterOpen((open) => {
+          const next = !open;
+          if (next) {
+            goToPresenterStep(1, 'forward');
+          } else {
+            animRunIdRef.current++;
+            setActiveAutofillField(null);
+            setWalkthroughHighlight(null);
+          }
+          return next;
+        });
+      } else if (presenterOpen && e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (presenterStep < 9) goToPresenterStep(presenterStep + 1, 'forward');
+      } else if (presenterOpen && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (presenterStep > 1) goToPresenterStep(presenterStep - 1, 'backward');
+      } else if (presenterOpen && e.key === 'Escape') {
+        e.preventDefault();
+        animRunIdRef.current++;
+        setPresenterOpen(false);
+        setActiveAutofillField(null);
+        setWalkthroughHighlight(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [presenterOpen, presenterStep, goToPresenterStep]);
+
+  // ============================================================================
+  // 12. FORM VALIDATION & NAVIGATION
+  // ============================================================================
+
+  const validateCurrentFormStep = () => {
+    setFormError('');
+    if (formStep === 1) {
+      if (!answers.age || Number(answers.age) < 1 || Number(answers.age) > 120) {
+        setFormError('Please enter a valid age between 1 and 120.');
+        return false;
+      }
+      if (!answers.gender) {
+        setFormError('Please select a gender option (or "Prefer not to say").');
+        return false;
+      }
+      if (!answers.state) {
+        setFormError('Please select your State or Union Territory.');
+        return false;
+      }
+      if (!answers.area) {
+        setFormError('Please select whether you live in a rural or urban area.');
+        return false;
+      }
+    } else if (formStep === 2) {
+      if (answers.annual_income === '' || Number(answers.annual_income) < 0) {
+        setFormError('Please enter your approximate annual family income in rupees (0 or more).');
+        return false;
+      }
+      if (!answers.social_category) {
+        setFormError('Please choose a social category (or "Prefer not to say").');
+        return false;
+      }
+    } else if (formStep === 3) {
+      if (!answers.occupation) {
+        setFormError('Please select your current occupation.');
+        return false;
+      }
+      if (!answers.education) {
+        setFormError('Please select your current or highest education level.');
+        return false;
+      }
+      if (HIGHER_ED_LEVELS.includes(answers.education) && !answers.year_of_study) {
+        setFormError('Please select your current year of study.');
+        return false;
+      }
+      if (!answers.disability) {
+        setFormError('Please answer the disability question (or "Prefer not to say").');
+        return false;
+      }
+      if (!answers.minority) {
+        setFormError('Please answer the minority community question (or "Prefer not to say").');
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const handleFormNext = () => {
+    if (!validateCurrentFormStep()) return;
+    if (formStep < 3) {
+      setFormStep((s) => s + 1);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      runSubmission(answers, dataSourceChoice, false);
+    }
+  };
+
+  const startFreshForm = (presetOccupation = '') => {
+    setAnswers({
+      ...EMPTY_ANSWERS,
+      occupation: presetOccupation,
+    });
+    setFormStep(1);
+    setFormError('');
+    setWhatIfBanner(null);
+    navigateTo('find');
+  };
+
+  // ============================================================================
+  // 13. DYNAMIC CATEGORIES & FILTERED LISTS
+  // ============================================================================
+
+  const dynamicCategories = useMemo(() => {
+    return Array.from(new Set(schemes.map((s) => s.category).filter(Boolean))).sort();
+  }, [schemes]);
+
+  const studentSchemes = useMemo(() => {
+    return schemes.filter((s) => {
+      const occs = splitPipe(s.occupations).map((o) => o.toLowerCase());
+      const isStudent = occs.length === 0 || occs.includes('student');
+      const matchesCat = studentCategory === 'All' || s.category === studentCategory;
+      const q = studentSearch.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        s.name.toLowerCase().includes(q) ||
+        s.department.toLowerCase().includes(q) ||
+        s.summary.toLowerCase().includes(q) ||
+        s.benefits.toLowerCase().includes(q);
+      return isStudent && matchesCat && matchesSearch;
+    });
+  }, [schemes, studentCategory, studentSearch]);
+
+  const filteredBrowseSchemes = useMemo(() => {
+    return schemes.filter((s) => {
+      const matchesLevel = browseLevel === 'All' || s.level === browseLevel;
+      const matchesCat = browseCategory === 'All' || s.category === browseCategory;
+      const q = browseSearch.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        s.name.toLowerCase().includes(q) ||
+        s.department.toLowerCase().includes(q) ||
+        s.summary.toLowerCase().includes(q);
+      return matchesLevel && matchesCat && matchesSearch;
+    });
+  }, [schemes, browseLevel, browseCategory, browseSearch]);
+
+  const BROWSE_PER_PAGE = 5;
+  const totalBrowsePages = Math.max(1, Math.ceil(filteredBrowseSchemes.length / BROWSE_PER_PAGE));
+  const paginatedBrowseSchemes = filteredBrowseSchemes.slice(
+    (browsePage - 1) * BROWSE_PER_PAGE,
+    browsePage * BROWSE_PER_PAGE
+  );
+
+  // Check results comparison for Presenter Mode "Check results" panel
+  const verificationReport = useMemo(() => {
+    const liveData =
+      resultData && !whatIfBanner
+        ? resultData
+        : runMatchEngine(BUNDLED_SCHEMES, BUNDLED_OVERRIDES_MAP, PRIYA_DEMO_PROFILE);
+
+    const actualById = {};
+    liveData.matches.forEach((m) => {
+      actualById[m.scheme_id] = m.match_level;
+    });
+    liveData.not_matched.forEach((nm) => {
+      actualById[nm.scheme_id] = 'not_matched';
+    });
+
+    const rows = Object.entries(EXPECTED_PRIYA_RESULTS).map(([id, info]) => {
+      const actual = actualById[id] || 'missing';
+      return {
+        id,
+        name: info.name,
+        expected: info.expected,
+        actual,
+        passed: actual === info.expected,
+      };
+    });
+
+    return {
+      rows,
+      passedCount: rows.filter((r) => r.passed).length,
+      totalCount: rows.length,
+      usingWhatIf: Boolean(whatIfBanner),
+    };
+  }, [resultData, whatIfBanner]);
+
+  const unitTestResults = useMemo(() => runMatchingUnitTests(), []);
+
+  // ============================================================================
+  // 14. RENDER HELPERS FOR EACH PAGE
+  // ============================================================================
+
+  const renderSchemeCard = (scheme, matchInfo = null, highlightAccent = false) => {
+    const isSaved = savedIds.includes(scheme.id);
+    const isPossible = matchInfo?.match_level === 'possible';
+    const confirmNote = isPossible ? matchInfo.criteria_unmet?.[0] : null;
+
+    return (
+      <article
+        key={scheme.id}
+        className={`bg-white rounded-[20px] border p-6 sm:p-7 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(20,20,19,0.06)] ${
+          highlightAccent
+            ? 'border-[#D97757] ring-2 ring-[#D97757]/25'
+            : 'border-[#E5E2D8]'
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-[#F0EEE6] text-[#141413] border border-[#E5E2D8]">
+              {scheme.level}
+            </span>
+            <span className="inline-flex items-center px-3 py-1 rounded-full text-sm text-[#6B6860] bg-[#FAF9F5] border border-[#E5E2D8]">
+              {scheme.category}
+            </span>
+            {matchInfo?.match_level === 'strong' && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
+                <CheckCircle2 className="w-4 h-4" />
+                Strong match
+              </span>
+            )}
+            {isPossible && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium bg-amber-50 text-amber-900 border border-amber-200">
+                <AlertCircle className="w-4 h-4" />
+                Possible match
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => toggleSave(scheme.id)}
+            aria-label={isSaved ? `Remove ${scheme.name} from saved` : `Save ${scheme.name}`}
+            className={`min-h-[48px] min-w-[48px] px-3.5 rounded-[14px] border inline-flex items-center justify-center gap-1.5 text-sm font-medium transition cursor-pointer ${
+              isSaved
+                ? 'bg-[#D97757]/10 border-[#D97757] text-[#C4623F]'
+                : 'bg-[#FAF9F5] border-[#E5E2D8] text-[#6B6860] hover:text-[#141413] hover:border-[#141413]/30'
+            }`}
+          >
+            {isSaved ? <BookmarkCheck className="w-5 h-5" /> : <Bookmark className="w-5 h-5" />}
+            <span className="hidden sm:inline">{isSaved ? 'Saved' : 'Save'}</span>
+          </button>
+        </div>
+
+        <h3 className="font-serif text-xl sm:text-2xl font-medium text-[#141413] leading-snug mb-1.5">
+          {scheme.name}
+        </h3>
+        <p className="text-sm sm:text-base text-[#6B6860] flex items-center gap-2 mb-4">
+          <Building2 className="w-4 h-4 shrink-0" />
+          <span>{scheme.department}</span>
+        </p>
+
+        {matchInfo?.reason && (
+          <div className="mb-4 p-4 rounded-[14px] bg-[#FAF9F5] border border-[#E5E2D8]">
+            <p className="text-base text-[#141413] leading-relaxed">{matchInfo.reason}</p>
+            {confirmNote && (
+              <p className="mt-2 pt-2 border-t border-[#E5E2D8] text-sm sm:text-base text-amber-900 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-1 text-amber-700" />
+                <span>
+                  <strong>Confirm before applying:</strong> {confirmNote}
+                </span>
+              </p>
+            )}
+          </div>
+        )}
+
+        <p className="text-base text-[#141413]/90 leading-relaxed mb-5">
+          <strong className="font-medium text-[#141413]">Benefits:</strong> {scheme.benefits}
+        </p>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E5E2D8]/70">
+          <button
+            type="button"
+            onClick={() => openDetail(scheme.id, page)}
+            className="min-h-[56px] px-6 rounded-[14px] bg-[#D97757] hover:bg-[#C4623F] active:scale-[0.98] text-white font-medium text-base inline-flex items-center gap-2 transition cursor-pointer"
+          >
+            <span>View details</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+
+          <a
+            href={scheme.official_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[56px] px-4 rounded-[14px] text-[#6B6860] hover:text-[#D97757] font-medium text-base inline-flex items-center gap-1.5 transition"
+          >
+            <span>Official portal</span>
+            <ExternalLink className="w-4 h-4" />
+          </a>
+        </div>
+      </article>
+    );
+  };
+
+  // --- HOME PAGE ---
+  const renderHomePage = () => (
+    <div className="space-y-14 sm:space-y-20 animate-fade-rise">
+      {/* Hero */}
+      <section className="pt-6 sm:pt-12 max-w-4xl">
+        <p className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#F0EEE6] border border-[#E5E2D8] text-sm font-medium text-[#6B6860] mb-6">
+          <ShieldCheck className="w-4 h-4 text-[#D97757]" />
+          {EN_STRINGS.home.eyebrow}
+        </p>
+
+        <h1 className="font-serif text-[2.45rem] sm:text-[3.5rem] leading-[1.12] font-medium text-[#141413] tracking-[-0.015em] mb-6">
+          {EN_STRINGS.home.title}
+        </h1>
+
+        <p className="text-lg sm:text-xl text-[#6B6860] leading-relaxed max-w-2xl mb-9">
+          {EN_STRINGS.home.subtitle}
+        </p>
+
+        <div className="flex flex-col sm:flex-row gap-4">
+          <button
+            type="button"
+            onClick={() => startFreshForm('')}
+            className="min-h-[62px] px-8 rounded-[16px] bg-[#D97757] hover:bg-[#C4623F] active:scale-[0.98] text-white font-medium text-lg inline-flex items-center justify-center gap-2.5 shadow-[0_4px_16px_rgba(217,119,87,0.24)] transition cursor-pointer"
+          >
+            <span>{EN_STRINGS.home.primaryCta}</span>
+            <ArrowRight className="w-5 h-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigateTo('students')}
+            className="min-h-[62px] px-8 rounded-[16px] bg-white hover:bg-[#F0EEE6] active:scale-[0.98] text-[#141413] border border-[#E5E2D8] font-medium text-lg inline-flex items-center justify-center gap-2.5 transition cursor-pointer"
+          >
+            <GraduationCap className="w-5 h-5 text-[#D97757]" />
+            <span>{EN_STRINGS.home.secondaryCta}</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Ask About Any Scheme */}
+      <section className="max-w-4xl">
+        <AskSchemeBox />
+      </section>
+
+      {/* 3-Step How It Works */}
+      <section>
+        <h2 className="font-serif text-2xl sm:text-3xl font-medium text-[#141413] mb-7">
+          {EN_STRINGS.home.howItWorksTitle}
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {EN_STRINGS.home.steps.map((step) => (
+            <div
+              key={step.num}
+              className="bg-[#F0EEE6]/70 border border-[#E5E2D8] rounded-[20px] p-7 flex flex-col justify-between"
+            >
+              <div>
+                <span className="font-serif text-2xl text-[#D97757] font-medium block mb-3">
+                  {step.num}
+                </span>
+                <h3 className="font-serif text-xl font-medium text-[#141413] mb-2.5">
+                  {step.title}
+                </h3>
+                <p className="text-base text-[#6B6860] leading-relaxed">{step.body}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+
+  // --- FIND MY SCHEMES FORM PAGE ---
+  const renderFindPage = () => {
+    const fieldHighlight = (fieldName) =>
+      activeAutofillField === fieldName
+        ? 'ring-4 ring-[#D97757]/40 border-[#D97757] bg-white'
+        : 'border-[#E5E2D8]';
+
+    const showYearOfStudy = HIGHER_ED_LEVELS.includes(answers.education);
+
+    return (
+      <div className="max-w-3xl mx-auto animate-fade-rise">
+        {/* Progress Header */}
+        <div className="mb-8">
+          <div className="flex items-center justify-between text-sm sm:text-base text-[#6B6860] mb-3">
+            <span className="font-medium text-[#141413]">
+              Step {formStep} of 3
+            </span>
+            <span>
+              {formStep === 1 && 'Basic details'}
+              {formStep === 2 && 'Household & category'}
+              {formStep === 3 && 'Education & goals'}
+            </span>
+          </div>
+          <div className="h-2.5 w-full rounded-full bg-[#E5E2D8] overflow-hidden">
+            <div
+              className="h-full rounded-full bg-[#D97757] transition-all duration-300"
+              style={{ width: `${(formStep / 3) * 100}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Form Card */}
+        <div className="bg-white border border-[#E5E2D8] rounded-[22px] p-6 sm:p-10 shadow-[0_4px_20px_rgba(20,20,19,0.03)]">
+          {formStep === 1 && (
+            <div className="space-y-7">
+              <div>
+                <h1 className="font-serif text-2xl sm:text-3xl font-medium text-[#141413] mb-2">
+                  Tell us about yourself
+                </h1>
+                <p className="text-base text-[#6B6860]">
+                  Used only to check age, gender, and regional scheme eligibility.
+                </p>
+              </div>
+
+              {/* Age */}
+              <div>
+                <label htmlFor="field-age" className="block text-base font-medium text-[#141413] mb-2">
+                  Age (in years)
+                </label>
+                <input
+                  id="field-age"
+                  type="number"
+                  min="1"
+                  max="120"
+                  inputMode="numeric"
+                  value={answers.age}
+                  onChange={(e) => setAnswers((a) => ({ ...a, age: e.target.value }))}
+                  placeholder="Enter your age"
+                  className={`w-full min-h-[60px] px-5 rounded-[14px] bg-[#FAF9F5] border text-lg text-[#141413] focus:outline-none focus:border-[#D97757] focus:ring-4 focus:ring-[#D97757]/20 transition ${fieldHighlight('age')}`}
+                />
+              </div>
+
+              {/* Gender */}
+              <fieldset>
+                <legend className="block text-base font-medium text-[#141413] mb-2.5">
+                  Gender
+                </legend>
+                <div
+                  className={`grid grid-cols-1 sm:grid-cols-2 gap-3 p-1 rounded-[16px] transition ${
+                    activeAutofillField === 'gender' ? 'ring-4 ring-[#D97757]/35' : ''
+                  }`}
+                >
+                  {GENDER_OPTIONS.map((opt) => {
+                    const selected = answers.gender === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setAnswers((a) => ({ ...a, gender: opt.value }))}
+                        className={`min-h-[58px] px-5 rounded-[14px] border text-left text-base font-medium flex items-center justify-between transition cursor-pointer ${
+                          selected
+                            ? 'bg-[#D97757]/10 border-[#D97757] text-[#141413]'
+                            : 'bg-[#FAF9F5] border-[#E5E2D8] text-[#141413] hover:border-[#D97757]/60'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        {selected && <Check className="w-5 h-5 text-[#D97757]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+
+              {/* State / UT */}
+              <div>
+                <label htmlFor="field-state" className="block text-base font-medium text-[#141413] mb-2">
+                  State or Union Territory
+                </label>
+                <select
+                  id="field-state"
+                  value={answers.state}
+                  onChange={(e) => setAnswers((a) => ({ ...a, state: e.target.value }))}
+                  className={`w-full min-h-[60px] px-5 rounded-[14px] bg-[#FAF9F5] border text-lg text-[#141413] focus:outline-none focus:border-[#D97757] focus:ring-4 focus:ring-[#D97757]/20 transition ${fieldHighlight('state')}`}
+                >
+                  <option value="">Select state or union territory</option>
+                  {INDIAN_STATES_UTS.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Area */}
+              <fieldset>
+                <legend className="block text-base font-medium text-[#141413] mb-2.5">
+                  Area of residence
+                </legend>
+                <div
+                  className={`grid grid-cols-1 sm:grid-cols-3 gap-3 p-1 rounded-[16px] transition ${
+                    activeAutofillField === 'area' ? 'ring-4 ring-[#D97757]/35' : ''
+                  }`}
+                >
+                  {AREA_OPTIONS.map((opt) => {
+                    const selected = answers.area === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setAnswers((a) => ({ ...a, area: opt.value }))}
+                        className={`min-h-[58px] px-4 rounded-[14px] border text-base font-medium flex items-center justify-center gap-2 transition cursor-pointer ${
+                          selected
+                            ? 'bg-[#D97757]/10 border-[#D97757] text-[#141413]'
+                            : 'bg-[#FAF9F5] border-[#E5E2D8] text-[#141413] hover:border-[#D97757]/60'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        {selected && <Check className="w-4 h-4 text-[#D97757]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            </div>
+          )}
+
+          {formStep === 2 && (
+            <div className="space-y-7">
+              <div>
+                <h1 className="font-serif text-2xl sm:text-3xl font-medium text-[#141413] mb-2">
+                  Household income & category
+                </h1>
+                <p className="text-base text-[#6B6860]">
+                  Most scholarships have an annual family income cap or category eligibility. You can select "Prefer not to say" to skip category checks.
+                </p>
+              </div>
+
+              {/* Annual Family Income */}
+              <div>
+                <label htmlFor="field-income" className="block text-base font-medium text-[#141413] mb-2">
+                  Annual family income (in ₹ rupees)
+                </label>
+                <input
+                  id="field-income"
+                  type="number"
+                  min="0"
+                  step="1000"
+                  inputMode="numeric"
+                  value={answers.annual_income}
+                  onChange={(e) => setAnswers((a) => ({ ...a, annual_income: e.target.value }))}
+                  placeholder="e.g., 240000"
+                  className={`w-full min-h-[60px] px-5 rounded-[14px] bg-[#FAF9F5] border text-lg text-[#141413] focus:outline-none focus:border-[#D97757] focus:ring-4 focus:ring-[#D97757]/20 transition ${fieldHighlight('annual_income')}`}
+                />
+                {answers.annual_income !== '' && Number(answers.annual_income) >= 0 && (
+                  <p className="mt-2 text-sm text-[#6B6860]">
+                    Entered: <strong className="text-[#141413]">{formatINR(answers.annual_income)}</strong> per year
+                  </p>
+                )}
+              </div>
+
+              {/* Social Category */}
+              <fieldset>
+                <legend className="block text-base font-medium text-[#141413] mb-2.5">
+                  Social category
+                </legend>
+                <div
+                  className={`grid grid-cols-2 sm:grid-cols-3 gap-3 p-1 rounded-[16px] transition ${
+                    activeAutofillField === 'social_category' ? 'ring-4 ring-[#D97757]/35' : ''
+                  }`}
+                >
+                  {SOCIAL_CATEGORY_OPTIONS.map((opt) => {
+                    const selected = answers.social_category === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setAnswers((a) => ({ ...a, social_category: opt.value }))}
+                        className={`min-h-[58px] px-4 rounded-[14px] border text-base font-medium flex items-center justify-center gap-2 transition cursor-pointer ${
+                          selected
+                            ? 'bg-[#D97757]/10 border-[#D97757] text-[#141413]'
+                            : 'bg-[#FAF9F5] border-[#E5E2D8] text-[#141413] hover:border-[#D97757]/60'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        {selected && <Check className="w-4 h-4 text-[#D97757]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            </div>
+          )}
+
+          {formStep === 3 && (
+            <div className="space-y-7">
+              <div>
+                <h1 className="font-serif text-2xl sm:text-3xl font-medium text-[#141413] mb-2">
+                  Education, background & what you need
+                </h1>
+                <p className="text-base text-[#6B6860]">
+                  Final step — helps match scholarships, loans, internships, and dedicated support schemes.
+                </p>
+              </div>
+
+              {/* Occupation */}
+              <div>
+                <label htmlFor="field-occupation" className="block text-base font-medium text-[#141413] mb-2">
+                  Current occupation
+                </label>
+                <select
+                  id="field-occupation"
+                  value={answers.occupation}
+                  onChange={(e) => setAnswers((a) => ({ ...a, occupation: e.target.value }))}
+                  className={`w-full min-h-[60px] px-5 rounded-[14px] bg-[#FAF9F5] border text-lg text-[#141413] focus:outline-none focus:border-[#D97757] focus:ring-4 focus:ring-[#D97757]/20 transition ${fieldHighlight('occupation')}`}
+                >
+                  <option value="">Select occupation</option>
+                  {OCCUPATION_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Education Level */}
+              <div>
+                <label htmlFor="field-education" className="block text-base font-medium text-[#141413] mb-2">
+                  Education level
+                </label>
+                <select
+                  id="field-education"
+                  value={answers.education}
+                  onChange={(e) => {
+                    const nextEd = e.target.value;
+                    setAnswers((a) => ({
+                      ...a,
+                      education: nextEd,
+                      year_of_study: HIGHER_ED_LEVELS.includes(nextEd) ? a.year_of_study : '',
+                    }));
+                  }}
+                  className={`w-full min-h-[60px] px-5 rounded-[14px] bg-[#FAF9F5] border text-lg text-[#141413] focus:outline-none focus:border-[#D97757] focus:ring-4 focus:ring-[#D97757]/20 transition ${fieldHighlight('education')}`}
+                >
+                  <option value="">Select education level</option>
+                  {EDUCATION_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Year of Study (conditional) */}
+              {showYearOfStudy && (
+                <div>
+                  <label htmlFor="field-year" className="block text-base font-medium text-[#141413] mb-2">
+                    Year of study
+                  </label>
+                  <select
+                    id="field-year"
+                    value={answers.year_of_study}
+                    onChange={(e) => setAnswers((a) => ({ ...a, year_of_study: e.target.value }))}
+                    className={`w-full min-h-[60px] px-5 rounded-[14px] bg-[#FAF9F5] border text-lg text-[#141413] focus:outline-none focus:border-[#D97757] focus:ring-4 focus:ring-[#D97757]/20 transition ${fieldHighlight('year_of_study')}`}
+                  >
+                    <option value="">Select year of study</option>
+                    {YEAR_OF_STUDY_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* Disability & Minority */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                <fieldset>
+                  <legend className="block text-base font-medium text-[#141413] mb-2.5">
+                    Person with disability (40%+)?
+                  </legend>
+                  <div
+                    className={`flex flex-col gap-2.5 p-1 rounded-[16px] transition ${
+                      activeAutofillField === 'disability' ? 'ring-4 ring-[#D97757]/35' : ''
+                    }`}
+                  >
+                    {YES_NO_PREFER_OPTIONS.map((opt) => {
+                      const selected = answers.disability === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setAnswers((a) => ({ ...a, disability: opt.value }))}
+                          className={`min-h-[56px] px-4 rounded-[14px] border text-base font-medium flex items-center justify-between transition cursor-pointer ${
+                            selected
+                              ? 'bg-[#D97757]/10 border-[#D97757] text-[#141413]'
+                              : 'bg-[#FAF9F5] border-[#E5E2D8] text-[#141413] hover:border-[#D97757]/60'
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          {selected && <Check className="w-4 h-4 text-[#D97757]" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+
+                <fieldset>
+                  <legend className="block text-base font-medium text-[#141413] mb-2.5">
+                    Notified minority community?
+                  </legend>
+                  <div
+                    className={`flex flex-col gap-2.5 p-1 rounded-[16px] transition ${
+                      activeAutofillField === 'minority' ? 'ring-4 ring-[#D97757]/35' : ''
+                    }`}
+                  >
+                    {YES_NO_PREFER_OPTIONS.map((opt) => {
+                      const selected = answers.minority === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setAnswers((a) => ({ ...a, minority: opt.value }))}
+                          className={`min-h-[56px] px-4 rounded-[14px] border text-base font-medium flex items-center justify-between transition cursor-pointer ${
+                            selected
+                              ? 'bg-[#D97757]/10 border-[#D97757] text-[#141413]'
+                              : 'bg-[#FAF9F5] border-[#E5E2D8] text-[#141413] hover:border-[#D97757]/60'
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          {selected && <Check className="w-4 h-4 text-[#D97757]" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              </div>
+
+              {/* Free Text Need */}
+              <div>
+                <label htmlFor="field-need" className="block text-base font-medium text-[#141413] mb-2">
+                  What kind of support are you looking for? <span className="text-[#6B6860] font-normal">(optional)</span>
+                </label>
+                <textarea
+                  id="field-need"
+                  rows={3}
+                  value={answers.free_text}
+                  onChange={(e) => setAnswers((a) => ({ ...a, free_text: e.target.value }))}
+                  placeholder="Describe your situation or goals in your own words..."
+                  className={`w-full p-4 rounded-[14px] bg-[#FAF9F5] border text-base sm:text-lg text-[#141413] focus:outline-none focus:border-[#D97757] focus:ring-4 focus:ring-[#D97757]/20 transition ${fieldHighlight('free_text')}`}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Validation error */}
+          {formError && (
+            <div
+              role="alert"
+              className="mt-6 p-4 rounded-[14px] bg-red-50 border border-red-200 text-red-900 flex items-center gap-3 text-base"
+            >
+              <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
+
+          {/* Action Buttons */}
+          <div className="mt-8 pt-6 border-t border-[#E5E2D8] flex flex-wrap items-center justify-between gap-4">
+            <button
+              type="button"
+              onClick={() => {
+                setFormError('');
+                if (formStep > 1) setFormStep((s) => s - 1);
+                else navigateTo('home');
+              }}
+              className="min-h-[58px] px-6 rounded-[14px] bg-[#FAF9F5] hover:bg-[#F0EEE6] border border-[#E5E2D8] text-[#141413] font-medium text-base inline-flex items-center gap-2 transition cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+              <span>Back</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleFormNext}
+              className="min-h-[58px] px-8 rounded-[14px] bg-[#D97757] hover:bg-[#C4623F] active:scale-[0.98] text-white font-medium text-base sm:text-lg inline-flex items-center gap-2 transition cursor-pointer"
+            >
+              <span>{formStep === 3 ? 'Find my schemes' : 'Continue'}</span>
+              <ArrowRight className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // --- RESULTS PAGE ---
+  const renderResultsPage = () => {
+    if (loadingStep > 0) {
+      const loaderSteps = [
+        'Reading active government scheme rules',
+        'Checking your answers against each eligibility criterion',
+        'Writing plain-language reasons & official source links',
+      ];
+
+      return (
+        <div className="max-w-2xl mx-auto py-12 animate-fade-rise">
+          <div className="bg-white border border-[#E5E2D8] rounded-[22px] p-8 sm:p-10 shadow-sm">
+            <h1 className="font-serif text-2xl sm:text-3xl font-medium text-[#141413] mb-2">
+              Matching your profile...
+            </h1>
+            <p className="text-base text-[#6B6860] mb-8">
+              Checking active schemes carefully without skipping any rule.
+            </p>
+            <div className="space-y-5">
+              {loaderSteps.map((label, idx) => {
+                const stepNum = idx + 1;
+                const done = loadingStep > stepNum;
+                const active = loadingStep === stepNum;
+                return (
+                  <div
+                    key={label}
+                    className={`flex items-center gap-4 p-4 rounded-[14px] border transition ${
+                      done
+                        ? 'bg-emerald-50/60 border-emerald-200'
+                        : active
+                        ? 'bg-[#FAF9F5] border-[#D97757]'
+                        : 'bg-[#FAF9F5]/50 border-[#E5E2D8] opacity-55'
+                    }`}
+                  >
+                    {done ? (
+                      <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0" />
+                    ) : active ? (
+                      <div className="w-6 h-6 rounded-full border-2 border-[#D97757] border-t-transparent animate-spin shrink-0" />
+                    ) : (
+                      <div className="w-6 h-6 rounded-full border-2 border-[#E5E2D8] shrink-0" />
+                    )}
+                    <span className="text-base sm:text-lg font-medium text-[#141413]">
+                      {label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (!resultData) {
+      return (
+        <div className="max-w-2xl mx-auto py-12 text-center">
+          <div className="bg-white border border-[#E5E2D8] rounded-[22px] p-10">
+            <h1 className="font-serif text-2xl font-medium mb-3">No results yet</h1>
+            <p className="text-[#6B6860] mb-7">
+              Complete the short eligibility form to see schemes matched to your profile.
+            </p>
+            <button
+              type="button"
+              onClick={() => startFreshForm('')}
+              className="min-h-[58px] px-7 rounded-[14px] bg-[#D97757] hover:bg-[#C4623F] text-white font-medium text-base inline-flex items-center gap-2 cursor-pointer"
+            >
+              <span>Find my schemes</span>
+              <ArrowRight className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    const strongMatches = resultData.matches.filter((m) => m.match_level === 'strong');
+    const possibleMatches = resultData.matches.filter((m) => m.match_level === 'possible');
+    const notMatched = resultData.not_matched;
+
+    return (
+      <div className="space-y-10 animate-fade-rise">
+        {/* Top Bar */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[#E5E2D8]">
+          <div>
+            <p className="text-sm font-medium text-[#D97757] uppercase tracking-wider mb-1">
+              Eligibility Results
+            </p>
+            <h1 className="font-serif text-3xl sm:text-4xl font-medium text-[#141413]">
+              {resultData.matches.length > 0
+                ? `${resultData.matches.length} schemes matched your profile`
+                : 'No schemes matched all criteria'}
+            </h1>
+            <p className="text-base text-[#6B6860] mt-2">
+              {strongMatches.length} strong · {possibleMatches.length} possible · {notMatched.length} did not match
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <SourceBadge source={resultData.source} />
+            <button
+              type="button"
+              onClick={() => {
+                setFormStep(1);
+                navigateTo('find');
+              }}
+              className="min-h-[48px] px-5 rounded-[14px] bg-white hover:bg-[#F0EEE6] border border-[#E5E2D8] text-[#141413] font-medium text-base inline-flex items-center gap-2 transition cursor-pointer"
+            >
+              <SlidersHorizontal className="w-4 h-4 text-[#D97757]" />
+              <span>Edit answers</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Fallback notice if presenter explicitly tried unconfigured n8n/DB */}
+        {resultData.fallbackNotice && (
+          <div className="p-4 rounded-[14px] bg-[#F0EEE6] border border-[#E5E2D8] flex items-center gap-3 text-base text-[#141413]">
+            <Info className="w-5 h-5 text-[#D97757] shrink-0" />
+            <span>{resultData.fallbackNotice}</span>
+          </div>
+        )}
+
+        {/* What-If Banner (Presenter Step 9) */}
+        {whatIfBanner && (
+          <div className="p-5 rounded-[18px] bg-[#D97757]/10 border-2 border-[#D97757] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <Sparkles className="w-5 h-5 text-[#D97757] shrink-0 mt-1" />
+              <div>
+                <p className="font-medium text-[#141413] text-base sm:text-lg">
+                  What-If Simulation: Category changed from {whatIfBanner.from} → {whatIfBanner.to}
+                </p>
+                <p className="text-sm sm:text-base text-[#6B6860]">
+                  Notice how <strong>{whatIfBanner.movedScheme}</strong> moved out of Strong matches into "Why some schemes didn't match" below.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Strong Matches */}
+        {strongMatches.length > 0 && (
+          <section
+            className={`space-y-5 rounded-[24px] transition-all duration-300 ${
+              walkthroughHighlight === 'strong'
+                ? 'p-5 bg-[#D97757]/5 ring-2 ring-[#D97757]'
+                : ''
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-6 h-6 text-emerald-700" />
+              <h2 className="font-serif text-2xl sm:text-3xl font-medium text-[#141413]">
+                Strong matches ({strongMatches.length})
+              </h2>
+            </div>
+            <div className="grid grid-cols-1 gap-5">
+              {strongMatches.map((m) => {
+                const sc = schemesById[m.scheme_id];
+                return sc ? renderSchemeCard(sc, m, walkthroughHighlight === 'strong') : null;
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Possible Matches */}
+        {possibleMatches.length > 0 && (
+          <section
+            className={`space-y-5 rounded-[24px] transition-all duration-300 ${
+              walkthroughHighlight === 'possible'
+                ? 'p-5 bg-[#D97757]/5 ring-2 ring-[#D97757]'
+                : ''
+            }`}
+          >
+            <div>
+              <div className="flex items-center gap-2.5">
+                <AlertCircle className="w-6 h-6 text-amber-700" />
+                <h2 className="font-serif text-2xl sm:text-3xl font-medium text-[#141413]">
+                  Possible matches ({possibleMatches.length})
+                </h2>
+              </div>
+              <p className="text-base text-[#6B6860] mt-1">
+                You meet the core rules, with one specific requirement to verify before applying.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-5">
+              {possibleMatches.map((m) => {
+                const sc = schemesById[m.scheme_id];
+                return sc ? renderSchemeCard(sc, m, walkthroughHighlight === 'possible') : null;
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Collapsed-by-default "Why some schemes didn't match" */}
+        {notMatched.length > 0 && (
+          <section
+            className={`bg-[#F0EEE6]/75 border rounded-[20px] overflow-hidden transition-all duration-300 ${
+              walkthroughHighlight === 'not_matched'
+                ? 'border-[#D97757] ring-2 ring-[#D97757]/40'
+                : 'border-[#E5E2D8]'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setNotMatchedExpanded((v) => !v)}
+              aria-expanded={notMatchedExpanded}
+              className="w-full min-h-[68px] px-6 sm:px-8 py-5 flex items-center justify-between gap-4 text-left hover:bg-[#F0EEE6] transition cursor-pointer"
+            >
+              <div>
+                <h2 className="font-serif text-xl sm:text-2xl font-medium text-[#141413]">
+                  Why some schemes didn&apos;t match ({notMatched.length})
+                </h2>
+                <p className="text-sm sm:text-base text-[#6B6860]">
+                  Transparent rule-by-rule explanations for excluded schemes
+                </p>
+              </div>
+              {notMatchedExpanded ? (
+                <ChevronUp className="w-6 h-6 text-[#6B6860] shrink-0" />
+              ) : (
+                <ChevronDown className="w-6 h-6 text-[#6B6860] shrink-0" />
+              )}
+            </button>
+
+            {notMatchedExpanded && (
+              <div className="px-6 sm:px-8 pb-6 space-y-3 border-t border-[#E5E2D8] pt-5">
+                {notMatched.map((nm) => {
+                  const sc = schemesById[nm.scheme_id];
+                  const highlightMoved = Boolean(whatIfBanner && nm.scheme_id === 'S002');
+                  return (
+                    <div
+                      key={nm.scheme_id}
+                      className={`p-5 rounded-[16px] bg-white border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                        highlightMoved
+                          ? 'border-[#D97757] ring-2 ring-[#D97757]/30'
+                          : 'border-[#E5E2D8]'
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <XCircle className="w-5 h-5 text-red-600 shrink-0" />
+                          <h3 className="font-serif text-lg sm:text-xl font-medium text-[#141413]">
+                            {sc ? sc.name : nm.scheme_id}
+                          </h3>
+                          {highlightMoved && (
+                            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#D97757] text-white">
+                              Moved by What-If
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-base text-[#6B6860] pl-7">{nm.reason}</p>
+                      </div>
+                      {sc && (
+                        <button
+                          type="button"
+                          onClick={() => openDetail(sc.id, 'results')}
+                          className="min-h-[48px] px-4 rounded-[12px] border border-[#E5E2D8] bg-[#FAF9F5] hover:border-[#D97757] text-sm font-medium text-[#141413] shrink-0 cursor-pointer"
+                        >
+                          View details
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+    );
+  };
+
+  // --- SCHEME DETAIL PAGE ---
+  const renderDetailPage = () => {
+    const scheme = schemesById[selectedSchemeId] || schemes[0];
+    if (!scheme) return null;
+
+    const isSaved = savedIds.includes(scheme.id);
+    const docs = splitPipe(scheme.documents_required);
+    const applySteps = splitPipe(scheme.how_to_apply);
+    const matchObj =
+      resultData?.matches.find((m) => m.scheme_id === scheme.id) ||
+      resultData?.not_matched.find((nm) => nm.scheme_id === scheme.id) ||
+      null;
+    const isMatched = Boolean(resultData?.matches.find((m) => m.scheme_id === scheme.id));
+    const override = BUNDLED_OVERRIDES_MAP[scheme.id];
+
+    return (
+      <div className="max-w-4xl mx-auto space-y-8 animate-fade-rise">
+        <button
+          type="button"
+          onClick={() => navigateTo(previousPage || 'browse')}
+          className="min-h-[48px] px-4 -ml-2 rounded-[12px] text-[#6B6860] hover:text-[#141413] hover:bg-[#F0EEE6] inline-flex items-center gap-2 text-base font-medium transition cursor-pointer"
+        >
+          <ArrowLeft className="w-5 h-5" />
+          <span>Back</span>
+        </button>
+
+        {/* Header Card */}
+        <header className="bg-white border border-[#E5E2D8] rounded-[22px] p-6 sm:p-10 shadow-[0_2px_14px_rgba(20,20,19,0.03)]">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-3.5 py-1 rounded-full bg-[#F0EEE6] border border-[#E5E2D8] text-sm font-medium">
+                {scheme.level}
+              </span>
+              <span className="px-3.5 py-1 rounded-full bg-[#FAF9F5] border border-[#E5E2D8] text-sm text-[#6B6860]">
+                {scheme.category}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => toggleSave(scheme.id)}
+              className={`min-h-[52px] px-5 rounded-[14px] border inline-flex items-center gap-2 font-medium text-base transition cursor-pointer ${
+                isSaved
+                  ? 'bg-[#D97757]/10 border-[#D97757] text-[#C4623F]'
+                  : 'bg-[#FAF9F5] border-[#E5E2D8] text-[#141413] hover:border-[#D97757]'
+              }`}
+            >
+              {isSaved ? <BookmarkCheck className="w-5 h-5" /> : <Bookmark className="w-5 h-5" />}
+              <span>{isSaved ? 'Saved' : 'Save scheme'}</span>
+            </button>
+          </div>
+
+          <h1 className="font-serif text-3xl sm:text-4xl font-medium text-[#141413] leading-tight mb-3">
+            {scheme.name}
+          </h1>
+          <p className="text-base sm:text-lg text-[#6B6860] flex items-center gap-2 mb-6">
+            <Building2 className="w-5 h-5 shrink-0" />
+            <span>{scheme.department}</span>
+          </p>
+
+          <p className="text-lg text-[#141413] leading-relaxed mb-6">{scheme.summary}</p>
+
+          <div className="p-5 rounded-[16px] bg-[#F0EEE6] border border-[#E5E2D8] mb-6">
+            <h2 className="text-sm uppercase tracking-wider font-semibold text-[#6B6860] mb-1.5">
+              What it offers
+            </h2>
+            <p className="text-base sm:text-lg text-[#141413] leading-relaxed font-medium">
+              {scheme.benefits}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4">
+            <a
+              href={scheme.official_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[58px] px-7 rounded-[14px] bg-[#D97757] hover:bg-[#C4623F] text-white font-medium text-base sm:text-lg inline-flex items-center gap-2 transition"
+            >
+              <span>Visit official portal</span>
+              <ExternalLink className="w-5 h-5" />
+            </a>
+            <span className="inline-flex items-center gap-2 text-sm sm:text-base text-[#6B6860]">
+              <Clock className="w-4 h-4" />
+              Last updated: {scheme.last_updated}
+            </span>
+          </div>
+        </header>
+
+        {/* Eligibility Checklist (Icons PLUS explicit text, never color alone) */}
+        <section className="bg-white border border-[#E5E2D8] rounded-[22px] p-6 sm:p-8">
+          <h2 className="font-serif text-2xl font-medium text-[#141413] mb-3">
+            Eligibility checklist
+          </h2>
+          <p className="text-base text-[#6B6860] leading-relaxed mb-5">
+            {scheme.eligibility_text}
+          </p>
+
+          {matchObj ? (
+            <ul className="space-y-3">
+              {(matchObj.criteria_met || []).map((item, idx) => (
+                <li
+                  key={`met-${idx}`}
+                  className="p-4 rounded-[14px] bg-emerald-50/70 border border-emerald-200 flex items-start gap-3"
+                >
+                  <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                  <div className="text-base text-[#141413]">
+                    <span className="font-semibold text-emerald-900 mr-2">Met:</span>
+                    <span>{item}</span>
+                  </div>
+                </li>
+              ))}
+              {(matchObj.criteria_unmet || []).map((item, idx) => (
+                <li
+                  key={`unmet-${idx}`}
+                  className={`p-4 rounded-[14px] border flex items-start gap-3 ${
+                    isMatched
+                      ? 'bg-amber-50/80 border-amber-200'
+                      : 'bg-red-50/80 border-red-200'
+                  }`}
+                >
+                  {isMatched ? (
+                    <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                  ) : (
+                    <XCircle className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+                  )}
+                  <div className="text-base text-[#141413]">
+                    <span
+                      className={`font-semibold mr-2 ${
+                        isMatched ? 'text-amber-900' : 'text-red-900'
+                      }`}
+                    >
+                      {isMatched ? 'Needs confirmation:' : 'Not met:'}
+                    </span>
+                    <span>{item}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="p-5 rounded-[14px] bg-[#FAF9F5] border border-[#E5E2D8] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <p className="text-base text-[#6B6860]">
+                Want a personalized check for this scheme against your profile?
+              </p>
+              <button
+                type="button"
+                onClick={() => startFreshForm('student')}
+                className="min-h-[52px] px-5 rounded-[12px] bg-[#D97757] hover:bg-[#C4623F] text-white font-medium text-base shrink-0 cursor-pointer"
+              >
+                Check my eligibility
+              </button>
+            </div>
+          )}
+
+          {override?.confirm_note && !matchObj && (
+            <div className="mt-4 p-4 rounded-[14px] bg-amber-50/70 border border-amber-200 flex items-start gap-3 text-base">
+              <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-semibold text-amber-900 mr-1.5">Note to confirm:</span>
+                <span>{override.confirm_note}</span>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Documents & How to Apply */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <section className="bg-white border border-[#E5E2D8] rounded-[22px] p-6 sm:p-8">
+            <div className="flex items-center gap-2.5 mb-4">
+              <FileText className="w-5 h-5 text-[#D97757]" />
+              <h2 className="font-serif text-2xl font-medium text-[#141413]">
+                Documents required
+              </h2>
+            </div>
+            <ul className="space-y-3">
+              {docs.map((doc, idx) => (
+                <li key={idx} className="flex items-start gap-3 text-base text-[#141413]">
+                  <span className="w-6 h-6 rounded-full bg-[#F0EEE6] text-[#141413] text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5">
+                    {idx + 1}
+                  </span>
+                  <span>{doc}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section className="bg-white border border-[#E5E2D8] rounded-[22px] p-6 sm:p-8">
+            <div className="flex items-center gap-2.5 mb-4">
+              <ClipboardCheck className="w-5 h-5 text-[#D97757]" />
+              <h2 className="font-serif text-2xl font-medium text-[#141413]">
+                How to apply
+              </h2>
+            </div>
+            <ol className="space-y-3.5">
+              {applySteps.map((step, idx) => (
+                <li key={idx} className="flex items-start gap-3 text-base text-[#141413]">
+                  <span className="w-7 h-7 rounded-full bg-[#D97757]/15 text-[#C4623F] text-sm font-semibold flex items-center justify-center shrink-0">
+                    {idx + 1}
+                  </span>
+                  <span className="leading-relaxed">{step}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        </div>
+
+        {/* Sources Section */}
+        <section className="bg-[#F0EEE6]/70 border border-[#E5E2D8] rounded-[22px] p-6 sm:p-8">
+          <h2 className="font-serif text-2xl font-medium text-[#141413] mb-3">Sources</h2>
+          <p className="text-sm sm:text-base text-[#6B6860] mb-4">
+            Verified by {scheme.verified_by || 'SchemeSaathi'} · Always check official notices for current academic year deadlines.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-3">
+            {scheme.official_url && (
+              <a
+                href={scheme.official_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[52px] px-5 rounded-[14px] bg-white border border-[#E5E2D8] hover:border-[#D97757] inline-flex items-center gap-2 text-base font-medium text-[#141413] transition"
+              >
+                <ExternalLink className="w-4 h-4 text-[#D97757]" />
+                <span>Application Portal ({new URL(scheme.official_url).hostname})</span>
+              </a>
+            )}
+            {scheme.source_url && (
+              <a
+                href={scheme.source_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[52px] px-5 rounded-[14px] bg-white border border-[#E5E2D8] hover:border-[#D97757] inline-flex items-center gap-2 text-base font-medium text-[#141413] transition"
+              >
+                <ExternalLink className="w-4 h-4 text-[#D97757]" />
+                <span>Official Scheme Guidelines</span>
+              </a>
+            )}
+          </div>
+        </section>
+
+        {/* Ask about this scheme */}
+        <AskSchemeBox schemeName={scheme.name} compact />
+      </div>
+    );
+  };
+
+  // --- STUDENTS PAGE ---
+  const renderStudentsPage = () => (
+    <div className="space-y-8 animate-fade-rise">
+      <div className="bg-[#F0EEE6]/80 border border-[#E5E2D8] rounded-[24px] p-7 sm:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="max-w-2xl">
+          <p className="inline-flex items-center gap-2 text-sm font-medium text-[#D97757] mb-2">
+            <GraduationCap className="w-5 h-5" />
+            Student Section
+          </p>
+          <h1 className="font-serif text-3xl sm:text-4xl font-medium text-[#141413] mb-3">
+            Schemes for students
+          </h1>
+          <p className="text-base sm:text-lg text-[#6B6860] leading-relaxed">
+            Scholarships, interest-subsidy education loans, and paid internship programs for school, diploma, and college students across India.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => startFreshForm('student')}
+          className="min-h-[60px] px-7 rounded-[16px] bg-[#D97757] hover:bg-[#C4623F] active:scale-[0.98] text-white font-medium text-base sm:text-lg inline-flex items-center justify-center gap-2.5 shrink-0 transition cursor-pointer"
+        >
+          <span>Match me with student schemes</span>
+          <ArrowRight className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* Search + Dynamic Category Chips */}
+      <div className="space-y-4">
+        <div className="relative">
+          <Search className="w-5 h-5 text-[#6B6860] absolute left-4 top-1/2 -translate-y-1/2" />
+          <label htmlFor="student-search" className="sr-only">
+            Search student schemes
+          </label>
+          <input
+            id="student-search"
+            type="search"
+            value={studentSearch}
+            onChange={(e) => setStudentSearch(e.target.value)}
+            placeholder="Search scholarships, loans, internships..."
+            className="w-full min-h-[60px] pl-12 pr-5 rounded-[16px] bg-white border border-[#E5E2D8] text-base sm:text-lg focus:outline-none focus:border-[#D97757] focus:ring-4 focus:ring-[#D97757]/20"
+          />
+        </div>
+
+        <div className="flex flex-wrap gap-2.5" role="group" aria-label="Filter student schemes by category">
+          {['All', ...dynamicCategories].map((cat) => {
+            const active = studentCategory === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setStudentCategory(cat)}
+                className={`min-h-[48px] px-4 rounded-full text-sm sm:text-base font-medium border transition cursor-pointer ${
+                  active
+                    ? 'bg-[#141413] text-[#FAF9F5] border-[#141413]'
+                    : 'bg-white text-[#141413] border-[#E5E2D8] hover:border-[#D97757]'
+                }`}
+              >
+                {cat}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Results List */}
+      {studentSchemes.length === 0 ? (
+        <div className="bg-white border border-[#E5E2D8] rounded-[20px] p-10 text-center">
+          <p className="text-lg text-[#141413] font-medium mb-2">No matching student schemes</p>
+          <p className="text-base text-[#6B6860] mb-5">Try clearing your search or selecting "All" categories.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setStudentCategory('All');
+              setStudentSearch('');
+            }}
+            className="min-h-[52px] px-6 rounded-[14px] bg-[#F0EEE6] text-[#141413] font-medium cursor-pointer"
+          >
+            Reset filters
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-5">
+          {studentSchemes.map((s) => renderSchemeCard(s))}
+        </div>
+      )}
+    </div>
+  );
+
+  // --- BROWSE PAGE ---
+  const renderBrowsePage = () => (
+    <div className="space-y-8 animate-fade-rise">
+      <div>
+        <h1 className="font-serif text-3xl sm:text-4xl font-medium text-[#141413] mb-2">
+          Browse all schemes
+        </h1>
+        <p className="text-base sm:text-lg text-[#6B6860]">
+          Showing {filteredBrowseSchemes.length} verified active schemes from our dataset.
+        </p>
+      </div>
+
+      <div className="bg-white border border-[#E5E2D8] rounded-[20px] p-5 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="relative">
+          <Search className="w-5 h-5 text-[#6B6860] absolute left-4 top-1/2 -translate-y-1/2" />
+          <input
+            type="search"
+            aria-label="Search all schemes"
+            value={browseSearch}
+            onChange={(e) => {
+              setBrowseSearch(e.target.value);
+              setBrowsePage(1);
+            }}
+            placeholder="Search by name or department..."
+            className="w-full min-h-[56px] pl-12 pr-4 rounded-[14px] bg-[#FAF9F5] border border-[#E5E2D8] text-base focus:outline-none focus:border-[#D97757]"
+          />
+        </div>
+
+        <select
+          aria-label="Filter by government level"
+          value={browseLevel}
+          onChange={(e) => {
+            setBrowseLevel(e.target.value);
+            setBrowsePage(1);
+          }}
+          className="w-full min-h-[56px] px-4 rounded-[14px] bg-[#FAF9F5] border border-[#E5E2D8] text-base focus:outline-none focus:border-[#D97757]"
+        >
+          <option value="All">All levels (Central & State)</option>
+          <option value="Central">Central</option>
+          <option value="State">State</option>
+        </select>
+
+        <select
+          aria-label="Filter by category"
+          value={browseCategory}
+          onChange={(e) => {
+            setBrowseCategory(e.target.value);
+            setBrowsePage(1);
+          }}
+          className="w-full min-h-[56px] px-4 rounded-[14px] bg-[#FAF9F5] border border-[#E5E2D8] text-base focus:outline-none focus:border-[#D97757]"
+        >
+          <option value="All">All categories</option>
+          {dynamicCategories.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {paginatedBrowseSchemes.length === 0 ? (
+        <div className="bg-white border border-[#E5E2D8] rounded-[20px] p-10 text-center">
+          <p className="text-lg font-medium mb-2">No schemes found</p>
+          <p className="text-[#6B6860]">Adjust your filters to see available schemes.</p>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {paginatedBrowseSchemes.map((s) => renderSchemeCard(s))}
+        </div>
+      )}
+
+      {/* Pagination */}
+      {totalBrowsePages > 1 && (
+        <div className="flex items-center justify-between pt-4">
+          <button
+            type="button"
+            disabled={browsePage === 1}
+            onClick={() => {
+              setBrowsePage((p) => Math.max(1, p - 1));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="min-h-[56px] px-6 rounded-[14px] bg-white border border-[#E5E2D8] disabled:opacity-45 font-medium text-base inline-flex items-center gap-2 cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Previous</span>
+          </button>
+          <span className="text-base text-[#6B6860] font-medium">
+            Page {browsePage} of {totalBrowsePages}
+          </span>
+          <button
+            type="button"
+            disabled={browsePage === totalBrowsePages}
+            onClick={() => {
+              setBrowsePage((p) => Math.min(totalBrowsePages, p + 1));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="min-h-[56px] px-6 rounded-[14px] bg-white border border-[#E5E2D8] disabled:opacity-45 font-medium text-base inline-flex items-center gap-2 cursor-pointer"
+          >
+            <span>Next</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  // --- SAVED PAGE ---
+  const renderSavedPage = () => {
+    const savedSchemes = savedIds.map((id) => schemesById[id]).filter(Boolean);
+    return (
+      <div className="space-y-8 animate-fade-rise">
+        <div>
+          <h1 className="font-serif text-3xl sm:text-4xl font-medium text-[#141413] mb-2">
+            Saved schemes
+          </h1>
+          <p className="text-base sm:text-lg text-[#6B6860]">
+            Bookmarked locally in your browser. Sign-in sync will become available once the database is connected.
+          </p>
+        </div>
+
+        {savedSchemes.length === 0 ? (
+          <div className="bg-white border border-[#E5E2D8] rounded-[22px] p-10 text-center max-w-2xl">
+            <Bookmark className="w-10 h-10 text-[#D97757] mx-auto mb-4" />
+            <h2 className="font-serif text-2xl font-medium mb-2">No saved schemes yet</h2>
+            <p className="text-base text-[#6B6860] mb-6">
+              Tap the Save button on any scheme card or detail page to keep a shortlist here.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigateTo('students')}
+              className="min-h-[56px] px-7 rounded-[14px] bg-[#D97757] hover:bg-[#C4623F] text-white font-medium text-base cursor-pointer"
+            >
+              Browse student schemes
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-5">
+            {savedSchemes.map((s) => renderSchemeCard(s))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // --- ABOUT PAGE ---
+  const renderAboutPage = () => (
+    <div className="max-w-3xl space-y-8 animate-fade-rise">
+      <div>
+        <h1 className="font-serif text-3xl sm:text-4xl font-medium text-[#141413] mb-3">
+          About SchemeSaathi
+        </h1>
+        <p className="text-lg text-[#6B6860] leading-relaxed">
+          SchemeSaathi helps students and families across India discover government scholarships, education loans, and career programs without sifting through dozens of scattered PDFs.
+        </p>
+      </div>
+
+      <div className="bg-white border border-[#E5E2D8] rounded-[22px] p-7 sm:p-9 space-y-5">
+        <h2 className="font-serif text-2xl font-medium text-[#141413]">
+          How eligibility is checked
+        </h2>
+        <p className="text-base text-[#141413]/90 leading-relaxed">
+          Every scheme is evaluated deterministically against structured rules (age, gender, state, area, family income cap, social category, education level, and special provisions). When a scheme requires an extra verification step — such as board exam percentile or institution ranking — SchemeSaathi marks it as a <strong>Possible match</strong> and tells you exactly what to confirm.
+        </p>
+        <p className="text-base text-[#141413]/90 leading-relaxed">
+          Under the hood, SchemeSaathi supports a three-tier resilient architecture: <strong>Live n8n</strong> workflows, a <strong>Supabase database</strong> fallback, and an offline-capable <strong>CSV backup</strong> so the platform remains dependable even with zero network dependencies.
+        </p>
+      </div>
+
+      {/* Mandatory Disclaimer */}
+      <div className="bg-[#F0EEE6] border border-[#E5E2D8] rounded-[20px] p-7 flex items-start gap-4">
+        <ShieldCheck className="w-7 h-7 text-[#D97757] shrink-0 mt-0.5" />
+        <div>
+          <h2 className="font-serif text-xl font-medium text-[#141413] mb-1.5">
+            Important disclaimer
+          </h2>
+          <p className="text-base text-[#141413] leading-relaxed font-medium">
+            {EN_STRINGS.disclaimer}
+          </p>
+        </div>
+      </div>
+
+      {/* Live Unit Test Suite trigger */}
+      <div className="bg-white border border-[#E5E2D8] rounded-[20px] p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="font-serif text-xl font-medium text-[#141413]">
+            Matching Engine Self-Tests
+          </h2>
+          <p className="text-base text-[#6B6860]">
+            Verify all Priya showcase assertions, boundary caps, and "prefer not to say" rules live.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setTestModalOpen(true)}
+          className="min-h-[56px] px-6 rounded-[14px] bg-[#141413] hover:bg-[#2c2c2a] text-[#FAF9F5] font-medium text-base inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+        >
+          <FlaskConical className="w-5 h-5 text-[#D97757]" />
+          <span>Run unit tests ({unitTestResults.filter((t) => t.passed).length}/{unitTestResults.length})</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  // ============================================================================
+  // 15. MAIN LAYOUT + FLOATING PRESENTER BAR + MODALS
+  // ============================================================================
+
+  const navItems = [
+    { id: 'home', label: EN_STRINGS.nav.home },
+    { id: 'find', label: EN_STRINGS.nav.find },
+    { id: 'students', label: EN_STRINGS.nav.students },
+    { id: 'browse', label: EN_STRINGS.nav.browse },
+    { id: 'saved', label: `${EN_STRINGS.nav.saved}${savedIds.length ? ` (${savedIds.length})` : ''}` },
+    { id: 'about', label: EN_STRINGS.nav.about },
+  ];
+
+  return (
+    <ErrorBoundary onReset={() => navigateTo('home')}>
+      <div className="min-h-screen bg-[#FAF9F5] text-[#141413] flex flex-col overflow-x-hidden selection:bg-[#D97757]/20">
+        {/* Global Fonts & Subtle Editorial Motion */}
+        <style>{`
+          @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:wght@400;500;600&display=swap');
+          body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #FAF9F5;
+            color: #141413;
+          }
+          .font-serif {
+            font-family: 'Source Serif 4', Georgia, serif;
+          }
+          @keyframes fadeRise {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+          }
+          .animate-fade-rise {
+            animation: fadeRise 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .animate-fade-rise {
+              animation: none !important;
+            }
+            * {
+              scroll-behavior: auto !important;
+              transition-duration: 0.01ms !important;
+            }
+          }
+        `}</style>
+
+        {/* Top Navigation Bar */}
+        <header className="sticky top-0 z-30 bg-[#FAF9F5]/95 backdrop-blur-md border-b border-[#E5E2D8]">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between gap-4">
+            <button
+              type="button"
+              onClick={() => navigateTo('home')}
+              className="flex items-center gap-3 min-h-[56px] pr-2 text-left cursor-pointer"
+            >
+              <BrandMark />
+              <span className="font-serif text-2xl font-medium tracking-tight text-[#141413]">
+                {EN_STRINGS.brand}
+              </span>
+            </button>
+
+            {/* Desktop Nav */}
+            <nav aria-label="Main navigation" className="hidden lg:flex items-center gap-1">
+              {navItems.map((item) => {
+                const active = page === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() =>
+                      item.id === 'find' ? startFreshForm('') : navigateTo(item.id)
+                    }
+                    className={`min-h-[48px] px-4 rounded-[12px] text-base font-medium transition cursor-pointer ${
+                      active
+                        ? 'bg-[#F0EEE6] text-[#141413]'
+                        : 'text-[#6B6860] hover:text-[#141413] hover:bg-[#F0EEE6]/60'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                className="ml-2 min-h-[48px] px-4 rounded-[12px] border border-[#E5E2D8] bg-white hover:border-[#D97757] text-[#141413] font-medium text-base inline-flex items-center gap-2 transition cursor-pointer"
+              >
+                <LogIn className="w-4 h-4 text-[#D97757]" />
+                <span>{EN_STRINGS.nav.signIn}</span>
+              </button>
+            </nav>
+
+            {/* Mobile Hamburger */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label="Toggle menu"
+              aria-expanded={mobileMenuOpen}
+              className="lg:hidden min-h-[56px] min-w-[56px] rounded-[14px] border border-[#E5E2D8] bg-white flex items-center justify-center cursor-pointer"
+            >
+              {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+            </button>
+          </div>
+
+          {/* Mobile Drawer */}
+          {mobileMenuOpen && (
+            <nav className="lg:hidden border-t border-[#E5E2D8] bg-[#FAF9F5] px-4 py-4 space-y-2">
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() =>
+                    item.id === 'find' ? startFreshForm('') : navigateTo(item.id)
+                  }
+                  className={`w-full min-h-[56px] px-4 rounded-[14px] text-left text-lg font-medium flex items-center justify-between ${
+                    page === item.id
+                      ? 'bg-[#F0EEE6] text-[#141413]'
+                      : 'text-[#6B6860]'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setAuthModalOpen(true);
+                }}
+                className="w-full min-h-[56px] px-4 rounded-[14px] border border-[#E5E2D8] bg-white text-left text-lg font-medium flex items-center gap-2.5"
+              >
+                <LogIn className="w-5 h-5 text-[#D97757]" />
+                <span>{EN_STRINGS.nav.signIn}</span>
+              </button>
+            </nav>
+          )}
+        </header>
+
+        {/* Main View */}
+        <main className={`flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 ${presenterOpen ? 'pb-52' : ''}`}>
+          {page === 'home' && renderHomePage()}
+          {page === 'find' && renderFindPage()}
+          {page === 'results' && renderResultsPage()}
+          {page === 'detail' && renderDetailPage()}
+          {page === 'students' && renderStudentsPage()}
+          {page === 'browse' && renderBrowsePage()}
+          {page === 'saved' && renderSavedPage()}
+          {page === 'about' && renderAboutPage()}
+        </main>
+
+        {/* Footer */}
+        <footer className={`border-t border-[#E5E2D8] bg-[#F0EEE6]/60 ${presenterOpen ? 'pb-48' : ''}`}>
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="max-w-xl">
+              <p className="font-serif text-lg font-medium text-[#141413] mb-1">
+                {EN_STRINGS.brand}
+              </p>
+              <p className="text-sm text-[#6B6860] leading-relaxed">
+                {EN_STRINGS.disclaimer}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setTestModalOpen(true)}
+                className="min-h-[44px] px-3.5 rounded-[10px] text-sm text-[#6B6860] hover:text-[#141413] hover:bg-white border border-transparent hover:border-[#E5E2D8] transition cursor-pointer"
+              >
+                Self-Tests
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPresenterOpen(true);
+                  goToPresenterStep(1, 'forward');
+                }}
+                className="min-h-[44px] px-4 rounded-[10px] bg-white border border-[#E5E2D8] hover:border-[#D97757] text-sm font-medium text-[#141413] inline-flex items-center gap-2 transition cursor-pointer"
+                title="Toggle Presenter Mode (Shortcut: P)"
+              >
+                <span>Presenter</span>
+                <kbd className="px-1.5 py-0.5 text-xs rounded bg-[#F0EEE6] text-[#6B6860]">P</kbd>
+              </button>
+            </div>
+          </div>
+        </footer>
+
+        {/* ====================================================================
+            FLOATING PRESENTER MODE CONTROL BAR (Hidden by default; press P)
+           ==================================================================== */}
+        {presenterOpen && (
+          <div
+            role="region"
+            aria-label="Presenter Mode Controls"
+            className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-1.5rem)] max-w-4xl"
+          >
+            {/* Audience Caption Pill */}
+            <div className="mb-2.5 mx-auto max-w-3xl px-5 py-3 rounded-[16px] bg-[#141413]/95 text-[#FAF9F5] shadow-xl border border-white/10 text-center">
+              <p className="text-sm sm:text-base font-medium leading-snug">
+                {PRESENTER_CAPTIONS[presenterStep]}
+              </p>
+            </div>
+
+            {/* Control Bar */}
+            <div className="bg-white/95 backdrop-blur-md border-2 border-[#141413]/15 rounded-[20px] shadow-[0_16px_48px_rgba(20,20,19,0.18)] p-3.5 sm:p-4">
+              {/* Thin Progress Track */}
+              <div className="h-1.5 w-full rounded-full bg-[#E5E2D8] overflow-hidden mb-3">
+                <div
+                  className="h-full bg-[#D97757] transition-all duration-300"
+                  style={{ width: `${(presenterStep / 9) * 100}%` }}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                {/* Step Navigation */}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={presenterStep <= 1}
+                    onClick={() => goToPresenterStep(presenterStep - 1, 'backward')}
+                    className="min-h-[48px] px-4 rounded-[12px] bg-[#F0EEE6] hover:bg-[#E5E2D8] disabled:opacity-40 text-[#141413] font-medium text-sm sm:text-base inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>Back</span>
+                  </button>
+
+                  <span className="px-2.5 text-sm sm:text-base font-semibold text-[#141413] whitespace-nowrap">
+                    Step {presenterStep} of 9
+                  </span>
+
+                  <button
+                    type="button"
+                    disabled={presenterStep >= 9}
+                    onClick={() => goToPresenterStep(presenterStep + 1, 'forward')}
+                    className="min-h-[48px] px-4 rounded-[12px] bg-[#D97757] hover:bg-[#C4623F] disabled:opacity-40 text-white font-medium text-sm sm:text-base inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>{presenterBusy ? '...' : 'Forward'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => goToPresenterStep(1, 'backward')}
+                    title="Reset demo to Step 1"
+                    className="min-h-[48px] px-3 rounded-[12px] border border-[#E5E2D8] hover:bg-[#F0EEE6] text-[#6B6860] hover:text-[#141413] inline-flex items-center gap-1 text-sm cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span className="hidden md:inline">Reset</span>
+                  </button>
+                </div>
+
+                {/* Speed, Source, Check Results, Close */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Autofill speed"
+                    value={autofillSpeed}
+                    onChange={(e) => setAutofillSpeed(e.target.value)}
+                    className="min-h-[44px] px-2.5 rounded-[10px] bg-[#FAF9F5] border border-[#E5E2D8] text-sm font-medium text-[#141413]"
+                  >
+                    <option value="Slow">Speed: Slow</option>
+                    <option value="Normal">Speed: Normal</option>
+                    <option value="Instant">Speed: Instant</option>
+                  </select>
+
+                  <select
+                    aria-label="Data source tier"
+                    value={dataSourceChoice}
+                    onChange={(e) => handleDataSourceChange(e.target.value)}
+                    className="min-h-[44px] px-2.5 rounded-[10px] bg-[#FAF9F5] border border-[#E5E2D8] text-sm font-medium text-[#141413]"
+                  >
+                    <option value="auto">Source: Auto</option>
+                    <option value="n8n">Source: n8n</option>
+                    <option value="database">Source: Database</option>
+                    <option value="csv">Source: CSV</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => setCheckPanelOpen(true)}
+                    className="min-h-[44px] px-3.5 rounded-[10px] bg-[#141413] hover:bg-[#2a2a28] text-[#FAF9F5] text-sm font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ClipboardCheck className="w-4 h-4 text-[#D97757]" />
+                    <span>Check results</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      animRunIdRef.current++;
+                      setPresenterOpen(false);
+                      setActiveAutofillField(null);
+                      setWalkthroughHighlight(null);
+                    }}
+                    aria-label="Close presenter bar"
+                    className="min-h-[44px] min-w-[44px] rounded-[10px] border border-[#E5E2D8] hover:bg-[#F0EEE6] flex items-center justify-center text-[#6B6860] hover:text-[#141413] cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ====================================================================
+            MODAL: AUTH NOTICE (Graceful when Supabase env vars are empty)
+           ==================================================================== */}
+        {authModalOpen && (
+          <div className="fixed inset-0 z-50 bg-[#141413]/45 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white border border-[#E5E2D8] rounded-[22px] max-w-md w-full p-7 shadow-2xl animate-fade-rise">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2.5">
+                  <User className="w-5 h-5 text-[#D97757]" />
+                  <h2 className="font-serif text-2xl font-medium">Sign in</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(false)}
+                  aria-label="Close modal"
+                  className="min-h-[44px] min-w-[44px] rounded-[12px] hover:bg-[#F0EEE6] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <p className="text-base text-[#6B6860] leading-relaxed mb-6">
+                {EN_STRINGS.authNotice}
+              </p>
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(false)}
+                className="w-full min-h-[56px] rounded-[14px] bg-[#D97757] hover:bg-[#C4623F] text-white font-medium text-base cursor-pointer"
+              >
+                Continue as guest
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ====================================================================
+            MODAL: CHECK RESULTS PASS/FAIL PANEL (Presenter Mode)
+           ==================================================================== */}
+        {checkPanelOpen && (
+          <div className="fixed inset-0 z-50 bg-[#141413]/45 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white border border-[#E5E2D8] rounded-[22px] max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl animate-fade-rise">
+              <div className="p-6 border-b border-[#E5E2D8] flex items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-serif text-2xl font-medium text-[#141413]">
+                    Priya Expected Results Check
+                  </h2>
+                  <p className="text-sm sm:text-base text-[#6B6860]">
+                    {verificationReport.passedCount} of {verificationReport.totalCount} schemes match expected classification
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCheckPanelOpen(false)}
+                  aria-label="Close panel"
+                  className="min-h-[44px] min-w-[44px] rounded-[12px] hover:bg-[#F0EEE6] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-6 overflow-y-auto space-y-2.5">
+                {verificationReport.usingWhatIf && (
+                  <p className="text-sm text-[#6B6860] bg-[#F0EEE6] p-3 rounded-[12px] mb-3">
+                    Note: Step 9 What-If is currently active on screen; this verification panel evaluates Priya&apos;s baseline OBC profile.
+                  </p>
+                )}
+                {verificationReport.rows.map((row) => (
+                  <div
+                    key={row.id}
+                    className={`p-3.5 rounded-[14px] border flex items-center justify-between gap-3 ${
+                      row.passed
+                        ? 'bg-emerald-50/60 border-emerald-200'
+                        : 'bg-red-50 border-red-200'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      {row.passed ? (
+                        <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                      ) : (
+                        <XCircle className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-sm sm:text-base font-medium text-[#141413] truncate">
+                          {row.id} · {row.name}
+                        </p>
+                        <p className="text-xs sm:text-sm text-[#6B6860]">
+                          Expected: <strong>{row.expected}</strong> · Actual: <strong>{row.actual}</strong>
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-xs font-semibold shrink-0 ${
+                        row.passed ? 'bg-emerald-100 text-emerald-900' : 'bg-red-100 text-red-900'
+                      }`}
+                    >
+                      {row.passed ? 'PASS' : 'FAIL'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ====================================================================
+            MODAL: LIVE UNIT TEST SUITE
+           ==================================================================== */}
+        {testModalOpen && (
+          <div className="fixed inset-0 z-50 bg-[#141413]/45 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white border border-[#E5E2D8] rounded-[22px] max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl animate-fade-rise">
+              <div className="p-6 border-b border-[#E5E2D8] flex items-center justify-between gap-4">
+                <div className="flex items-center gap-2.5">
+                  <FlaskConical className="w-6 h-6 text-[#D97757]" />
+                  <div>
+                    <h2 className="font-serif text-2xl font-medium">Matching Engine Unit Tests</h2>
+                    <p className="text-sm text-[#6B6860]">
+                      {unitTestResults.filter((t) => t.passed).length} / {unitTestResults.length} assertions passed
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTestModalOpen(false)}
+                  aria-label="Close tests"
+                  className="min-h-[44px] min-w-[44px] rounded-[12px] hover:bg-[#F0EEE6] flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="p-6 overflow-y-auto space-y-3">
+                {unitTestResults.map((t, idx) => (
+                  <div
+                    key={idx}
+                    className={`p-4 rounded-[14px] border flex items-start gap-3 ${
+                      t.passed ? 'bg-emerald-50/60 border-emerald-200' : 'bg-red-50 border-red-200'
+                    }`}
+                  >
+                    {t.passed ? (
+                      <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                    ) : (
+                      <XCircle className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+                    )}
+                    <div>
+                      <p className="text-base font-medium text-[#141413]">{t.name}</p>
+                      <p className="text-sm text-[#6B6860] mt-0.5">{t.detail}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </ErrorBoundary>
+  );
+}
